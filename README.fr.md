@@ -105,6 +105,12 @@ Ferme macOS, lance `proto/tools/menu.py --retirer` pour enlever ses applications
 `~/.local/share/applications/org.openmac.*`. **Tes documents macOS sont dans `apple-binaries/donnees/maison` : mets-les
 de côté avant.**
 
+## Signaler un problème
+
+Lance `./installer.sh --rapport`, relis le fichier `tatin-report.txt` qu'il écrit, puis ouvre [un signalement](https://github.com/ewansapps/Tatin/issues/new/choose),
+en français ou en anglais. Le rapport décrit ton système, les vérifications de l'installateur et les adresses des plantages, sans les
+noms ni les chemins personnels. La commande n'envoie rien toute seule. Dire qu'une application marche, ou sur quelle distribution, aide autant.
+
 ## Contribuer
 
 - `proto/tests/run-all.sh` doit passer en entier.

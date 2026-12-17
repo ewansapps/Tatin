@@ -1,0 +1,57 @@
+name: Something doesn't work
+description: The installation fails, macOS doesn't start, an app crashes or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Tatin! You can write in English or French.
+
+        **Never attach Apple files** (apps, libraries, disk images) or anything from `apple-binaries/`.
+  - type: dropdown
+    id: step
+    attributes:
+      label: Where does it go wrong?
+      options:
+        - Installing (installer.sh)
+        - Starting macOS
+        - Opening an app
+        - Using an app (display, keyboard, mouse, sound, files…)
+        - Launcher or Linux menu
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see instead? If it involves an app, give its name and version.
+      placeholder: |
+        1. I ran …
+        2. …
+        I expected …, but …
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen every time?
+      options: [Every time, Sometimes, I only saw it once]
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: |
+        In the Tatin folder, run `./installer.sh --report`, read the `tatin-report.txt` file it writes, then paste its contents here.
+        It lists your system, the installer's checks and any crash addresses. Personal names and paths are removed, but please check.
+        If the command itself fails, tell us your distribution, desktop and graphics card, and paste the error.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots or anything else
+      description: Drag images here. Hide anything personal first.

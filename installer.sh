@@ -13,6 +13,7 @@
 #   --refaire             recopie macOS même s'il l'a déjà été (tes documents macOS sont gardés)
 #   --sans-tests          ne lance pas les tests
 #   --sans-menu           n'ajoute pas le Launcher au menu d'applications
+#   --rapport             écrit tatin-report.txt, à joindre à un signalement (n'envoie rien)
 #   OPENMAC_LANGUE=fr|en  langue des messages (sinon celle du système)
 #
 # Le script peut être relancé : ce qui est déjà fait n'est pas refait, une copie interrompue reprend où elle en était.
@@ -47,6 +48,7 @@ Usage: ./installer.sh [options]
   --redo                gets macOS again even if it is already there (your macOS documents are kept)
   --no-tests            doesn't run the tests
   --no-menu             doesn't add the Launcher to the application menu
+  --report              writes tatin-report.txt, to attach to an issue (sends nothing)
   OPENMAC_LANGUE=fr|en  language of the messages (otherwise the system's)
 
 The script can be run again: what is already done isn't done twice, and an interrupted copy resumes where it left off.
@@ -60,6 +62,7 @@ while [ $# -gt 0 ]; do
     --telecharger|--download) telecharger=1 ;;
     --sans-tests|--no-tests) tests= ;;
     --sans-menu|--no-menu) menu= ;;
+    --rapport|--report) exec python3 "$P/tools/rapport.py" ;;
     --systeme|--system|--preboot|--donnees|--data|--cryptex|--pilote-gpu|--gpu-driver)
       [ $# -ge 2 ] && [ -e "$2" ] || arret "$1 : fichier ou dossier introuvable (${2:-rien})" "$1: file or folder not found (${2:-nothing})"
       c=$(realpath "$2")

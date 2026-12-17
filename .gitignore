@@ -24,3 +24,5 @@ proto/tools/fenetres
 proto/tools/son
 *.log
 .essai/
+# rapport pour un signalement
+tatin-report.txt

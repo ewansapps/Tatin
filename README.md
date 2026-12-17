@@ -104,6 +104,12 @@ Quit macOS, run `proto/tools/menu.py --remove` to remove its apps from your menu
 `~/.local/share/applications/org.openmac.*`. **Your macOS documents are in `apple-binaries/donnees/maison`: move them somewhere
 safe first.**
 
+## Reporting a problem
+
+Run `./installer.sh --report`, read the `tatin-report.txt` file it writes, then open [an issue](https://github.com/ewansapps/Tatin/issues/new/choose).
+The report lists your system, the installer's checks and crash addresses, with names and personal paths removed. The command sends
+nothing by itself. Telling us that an app works, or on which distribution, is just as useful.
+
 ## Contributing
 
 - `proto/tests/run-all.sh` must pass in full.

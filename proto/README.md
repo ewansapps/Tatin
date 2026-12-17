@@ -986,3 +986,7 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
 
 ## Nom (17 décembre 2026)
 - Le projet s'appelle maintenant Tatin (avant : Open-macOS, puis OpenMac). Le chargeur, les chemins et les identifiants internes gardent `openmac`.
+
+## Rapport pour les signalements (17 décembre 2026)
+- `installer.sh --rapport` (`tools/rapport.py`) écrit `tatin-report.txt` : système, vérifications, tests, fin de la session et plantages. Les journaux peuvent contenir des noms de fichiers ou du texte : seules les lignes de plantage d'openmac, qui ne contiennent que des adresses, en sont extraites (expressions `PLANTAGE` et `SUITE`). Pour retrouver les fonctions : `tools/sym.sh`, les adresses sont les mêmes avec le même macOS.
+- Formulaires GitHub : `.github/ISSUE_TEMPLATE`.

@@ -1,0 +1,49 @@
+name: I tried an app
+description: Tell us how a macOS app works with Tatin, good or bad.
+title: "[App] "
+labels: [app]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Results from other machines and other apps help a lot, even when everything works. You can write in English or French.
+  - type: input
+    id: app
+    attributes:
+      label: App and version
+      placeholder: CotEditor 6.1
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Where does it come from?
+      description: Included with macOS, or the link to its official page. Please don't link to pirated copies.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works well
+        - Usable, with problems
+        - Opens, but isn't usable
+        - Doesn't open
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What did you try, and what doesn't work?
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Contents of `tatin-report.txt`, written by `./installer.sh --report`. Read it before pasting it.
+      render: text
+    validations:
+      required: true
