@@ -98,7 +98,7 @@ static void mode_calculer(void)
         n_modes++;
     }
     /* mode choisi lors d'une session précédente (Réglages Système > Moniteurs) */
-    FILE *f = fopen(CHOIX, "r");
+    FILE *f = getenv("OPENMAC_RESOLUTION_IMPOSEE") ? NULL : fopen(CHOIX, "r"); /* imposée : mode fenêtres */
     unsigned cw, ch;
     if (f && fscanf(f, "%ux%u", &cw, &ch) == 2)
         for (unsigned k = 0; k < n_modes; k++)

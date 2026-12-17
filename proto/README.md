@@ -902,7 +902,7 @@ La première application démarre la session macOS (bureau compris) en arrière-
 - Attribution de la barre : elle change avant que l'application ne se dise devant, et une application qui démarre se croit parfois devant à tort ; on attend donc qu'une seule se dise devant et 0,9 s de calme.
 - Ctrl gauche = Commande (sauf dans Terminal), Ctrl droit = Contrôle ; `CTRL=control` pour désactiver. Fermer la dernière fenêtre quitte l'application (`GARDER=1` pour l'éviter). `BAVARD=1` : journal détaillé dans `$XDG_RUNTIME_DIR/openmac-fenetres.log.pont`.
 - Vérifié dans un Hyprland imbriqué : souris, clavier, menus, copier-coller entre applications macOS, feuille d'enregistrement, redimensionnement, déplacement par la barre de titre, GarageBand (projet, piste, menus), vidéo 60 i/s affichée à environ 40 i/s.
-- Pas fait : glisser-déposer avec Linux, copie de fichiers, échelle autre que 1. Non vérifiés : plein écran, réduction. Une fenêtre ne peut pas dépasser 2560x1410 (écran macOS).
+- Pas fait : glisser-déposer avec Linux, copie de fichiers, échelle autre que 1. Non vérifiés : plein écran, réduction. Une fenêtre ne peut pas dépasser l'écran macOS, qui suit maintenant celui de Linux (voir « Écran macOS à la taille de celui de Linux »).
 
 Corrigé au passage : `open(NULL)` faisait planter le chargeur (TextEdit, Mots de passe) ; il rend maintenant EFAULT.
 
@@ -967,3 +967,9 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
   - Cryptex (RIDIFF10) : le contrôle contient la taille de l'image, les emplacements de ses fichiers compressés, puis par fichier : taille réelle, taille compressée, 1, premier emplacement, nombre d'emplacements, genre (14 = LZBITMAP), et 12 octets par bloc de 64 Ko. Les données sont ces fichiers décompressés, puis les octets restants de l'image, où se lit l'arborescence APFS. Volume scellé : numéros de nœuds relatifs à la racine, étendues dans un arbre à part.
   - Comparé à la copie locale : 451 028 éléments du Système, 9 fichiers du cache dyld et 7 624 éléments du cryptex identiques (contenu, droits, liens). Arrêt brutal, Ctrl-C, morceau abîmé, absence d'Internet et `--refaire` essayés ; Calculatrice, TextEdit et Navigateur ouverts depuis cette copie, sans pilote NVIDIA.
   - Le modèle `/private/etc` de `Templates/Data` est donc essayé aussi.
+
+## Écran macOS à la taille de celui de Linux (17 décembre 2026)
+- Défaut : sur une installation neuve, une bande vide restait sous les grandes fenêtres. Une fenêtre macOS ne peut pas dépasser l'écran macOS invisible, qui valait 1920x1080 par défaut. Sans rapport avec le pilote NVIDIA.
+- `tools/fenetres --ecran` donne la plus grande largeur et la plus grande hauteur des écrans de Linux, en pixels logiques (xdg-output, sinon `wl_output`). `app.sh` la transmet au démarrage de macOS (`OPENMAC_RESOLUTION` et `OPENMAC_RESOLUTION_IMPOSEE`, qui ignore la taille retenue pour le bureau complet). `RESOLUTION=LxH` l'impose.
+- Entre 3744 et 3832 pixels de large, macOS passe de lui-même en Retina (échelle 2), quelles que soient la hauteur et la taille physique annoncée. `module.c` demande alors le même mode à l'échelle 1 pour la session (`echelle_un`, fonctions publiques CGDisplay).
+- Essayé dans Hyprland : 1920x1200, 2560x1440, 2560x1600 à l'échelle 1,25 et 3840x2160, avec et sans carte selon les cas. Limites : 3840x2160 au plus ; un écran branché après le démarrage de macOS n'est pris en compte qu'au suivant.

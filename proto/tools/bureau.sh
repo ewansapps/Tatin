@@ -18,7 +18,8 @@ case "$RESOLUTION" in
   [0-9]*x[0-9]*) echo "$RESOLUTION" > "$R" ;;
   ?*) echo "RESOLUTION attendue sous la forme 2560x1440 (ou defaut)" >&2; exit 1 ;;
 esac
-[ -f "$R" ] && export OPENMAC_RESOLUTION=$(cat "$R")
+# mode fenêtres (tools/app.sh) : taille déjà choisie d'après l'écran de Linux
+[ -z "$OPENMAC_RESOLUTION_IMPOSEE" ] && [ -f "$R" ] && export OPENMAC_RESOLUTION=$(cat "$R")
 J=/tmp/openmac-session
 session= apps= ecran=
 # d'abord ce qui lance des applications, puis la session (qui arrête tout), puis l'écran

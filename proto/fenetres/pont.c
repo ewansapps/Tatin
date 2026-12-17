@@ -29,6 +29,7 @@
 #include "xdg-shell.h"
 #include "cursor-shape-v1.h"
 #include "xdg-decoration-unstable-v1.h"
+#include "xdg-output-unstable-v1.h"
 #include "partage.h"
 
 #define TUBE "/tmp/openmac-entrees"
@@ -964,10 +965,65 @@ static void objet(void *d, struct wl_registry *r, uint32_t nom, const char *i, u
 static void objet_fini(void *d, struct wl_registry *r, uint32_t nom) { }
 static const struct wl_registry_listener ecoute_reg = {objet, objet_fini};
 
+/* « fenetres --ecran » : taille à donner à l'écran macOS. Une fenêtre macOS ne peut pas être plus grande que lui : il faut
+ * donc la plus grande largeur et la plus grande hauteur des écrans de Linux, en pixels logiques (après mise à l'échelle). */
+struct sortie { struct wl_output *o; int l, h, echelle, tourne, ll, lh; };
+static struct sortie sorties[16];
+static int n_sorties;
+static struct zxdg_output_manager_v1 *xom;
+static void so_geometrie(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t pl, int32_t ph, int32_t sp, const char *m, const char *n, int32_t t) { ((struct sortie *)d)->tourne = t & 1; }
+static void so_mode(void *d, struct wl_output *o, uint32_t f, int32_t l, int32_t h, int32_t r) { struct sortie *s = d; if (f & WL_OUTPUT_MODE_CURRENT) { s->l = l; s->h = h; } }
+static void so_fini(void *d, struct wl_output *o) { }
+static void so_echelle(void *d, struct wl_output *o, int32_t e) { ((struct sortie *)d)->echelle = e; }
+static const struct wl_output_listener ecoute_so = {.geometry = so_geometrie, .mode = so_mode, .done = so_fini, .scale = so_echelle};
+static void xo_position(void *d, struct zxdg_output_v1 *o, int32_t x, int32_t y) { }
+static void xo_taille(void *d, struct zxdg_output_v1 *o, int32_t l, int32_t h) { struct sortie *s = d; s->ll = l; s->lh = h; }
+static void xo_fini(void *d, struct zxdg_output_v1 *o) { }
+static void xo_texte(void *d, struct zxdg_output_v1 *o, const char *t) { }
+static const struct zxdg_output_v1_listener ecoute_xo = {xo_position, xo_taille, xo_fini, xo_texte, xo_texte};
+static void objet_ecran(void *d, struct wl_registry *r, uint32_t nom, const char *i, uint32_t v)
+{
+    if (!strcmp(i, "wl_output") && n_sorties < 16) {
+        struct sortie *s = &sorties[n_sorties++];
+        s->echelle = 1;
+        s->o = wl_registry_bind(r, nom, &wl_output_interface, mini(v, 2));
+        wl_output_add_listener(s->o, &ecoute_so, s);
+    } else if (!strcmp(i, "zxdg_output_manager_v1")) xom = wl_registry_bind(r, nom, &zxdg_output_manager_v1_interface, mini(v, 2));
+}
+static const struct wl_registry_listener ecoute_reg_ecran = {objet_ecran, objet_fini};
+static int taille_ecran(void)
+{
+    if (!(dpy = wl_display_connect(NULL))) return 1;
+    wl_registry_add_listener(wl_display_get_registry(dpy), &ecoute_reg_ecran, NULL);
+    wl_display_roundtrip(dpy);
+    for (int i = 0; xom && i < n_sorties; i++) zxdg_output_v1_add_listener(zxdg_output_manager_v1_get_xdg_output(xom, sorties[i].o), &ecoute_xo, &sorties[i]);
+    wl_display_roundtrip(dpy);
+    int l = 0, h = 0;
+    for (int i = 0; i < n_sorties; i++) {
+        struct sortie *s = &sorties[i];
+        if (s->ll <= 0 || s->lh <= 0) { /* compositeur sans xdg-output */
+            int e = s->echelle > 0 ? s->echelle : 1;
+            s->ll = (s->tourne ? s->h : s->l) / e; s->lh = (s->tourne ? s->l : s->h) / e;
+        }
+        if (s->ll > l) l = s->ll;
+        if (s->lh > h) h = s->lh;
+    }
+    if (!l || !h) return 1;
+    /* limites et multiples de l'écran virtuel (loader/fb.c) */
+    l = (l + 7) & ~7; h = (h + 1) & ~1;
+    if (l < 1024) l = 1024;
+    if (h < 768) h = 768;
+    if (l > LARGEUR_MAX) l = LARGEUR_MAX;
+    if (h > 2160) h = 2160;
+    printf("%dx%d\n", l, h);
+    return 0;
+}
+
 static void arret(int s) { finir = 1; }
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--ecran")) return taille_ecran();
     if (argc < 3) { fprintf(stderr, "usage : %s dossier écran [secondes]\n", argv[0]); return 2; }
     dossier = argv[1];
     double delai = argc > 3 ? atof(argv[3]) * 1e3 : 0;

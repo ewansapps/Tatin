@@ -408,6 +408,38 @@ static void partir(void)
 }
 
 /* appelé quand la boucle principale tourne : l'application est prête */
+/* Au-delà d'environ 3800 pixels de large, macOS choisit de lui-même le mode « Retina » : tout serait dessiné deux fois trop
+ * grand. On lui demande le même mode à l'échelle 1, pour la durée de la session. */
+extern CFArrayRef CGDisplayCopyAllDisplayModes(CGDirectDisplayID, CFDictionaryRef); extern CFTypeRef CGDisplayCopyDisplayMode(CGDirectDisplayID);
+extern size_t CGDisplayModeGetWidth(CFTypeRef), CGDisplayModeGetPixelWidth(CFTypeRef), CGDisplayModeGetPixelHeight(CFTypeRef);
+extern int CGBeginDisplayConfiguration(void **), CGConfigureDisplayWithDisplayMode(void *, CGDirectDisplayID, CFTypeRef, CFDictionaryRef),
+    CGCompleteDisplayConfiguration(void *, uint32_t);
+extern const CFStringRef kCGDisplayShowDuplicateLowResolutionModes; extern const CFTypeRef kCFBooleanTrue;
+static void echelle_un(void)
+{
+    CGDirectDisplayID d = CGMainDisplayID();
+    CFTypeRef m = CGDisplayCopyDisplayMode(d);
+    if (!m) return;
+    size_t l = CGDisplayModeGetPixelWidth(m), h = CGDisplayModeGetPixelHeight(m);
+    if (CGDisplayModeGetWidth(m) != l) {
+        const void *c = kCGDisplayShowDuplicateLowResolutionModes, *v = kCFBooleanTrue;
+        CFDictionaryRef o = CFDictionaryCreate(NULL, &c, &v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFArrayRef t = CGDisplayCopyAllDisplayModes(d, o);
+        for (CFIndex i = 0; t && i < CFArrayGetCount(t); i++) {
+            CFTypeRef x = CFArrayGetValueAtIndex(t, i);
+            void *conf;
+            if (CGDisplayModeGetWidth(x) != l || CGDisplayModeGetPixelWidth(x) != l || CGDisplayModeGetPixelHeight(x) != h) continue;
+            int r = CGBeginDisplayConfiguration(&conf);
+            if (!r && !(r = CGConfigureDisplayWithDisplayMode(conf, d, x, NULL))) r = CGCompleteDisplayConfiguration(conf, 1); /* 1 : la session */
+            fprintf(stderr, "fenetres : écran %zux%zu remis à l'échelle 1 (%d)\n", l, h, r);
+            break;
+        }
+        if (t) CFRelease(t);
+        CFRelease(o);
+    }
+    CFRelease(m);
+}
+
 static void commencer(void *x)
 {
     void *pool = objc_autoreleasePoolPush();
@@ -426,6 +458,7 @@ static void commencer(void *x)
     P->magic = PARTAGE_MAGIC;
     rename(tmp, c);
     atexit(partir);
+    echelle_un();
     relever(0);
     pthread_t t;
     pthread_create(&t, 0, service, 0);
