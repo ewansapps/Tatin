@@ -9,6 +9,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 import catalogue, installation, session, types_fichiers
+from langue import T
 
 TRAVAIL = catalogue.BIN / 'donnees/installation'
 STYLE = '''
@@ -23,11 +24,11 @@ STYLE = '''
 .depot { border: 3px dashed @accent_color; border-radius: 18px; background: alpha(@accent_bg_color, .12); }
 '''
 TEXTES = {
-    session.ETEINT: ('macOS est arrêté', 'Il démarre tout seul quand tu ouvres une application (30 à 60 secondes)'),
-    session.DEMARRAGE: ('macOS démarre…', 'Encore quelques instants'),
-    session.ARRET: ('macOS s’arrête…', 'Quelques secondes'),
-    session.BUREAU: ('Le bureau macOS est ouvert', 'Les applications s’ouvriront dans sa fenêtre'),
-    session.AUTRE: ('macOS est utilisé depuis un terminal', 'Arrête-le depuis ce terminal'),
+    session.ETEINT: (T('macOS est arrêté', 'macOS is stopped'), T('Il démarre tout seul quand tu ouvres une application (30 à 60 secondes)', 'It starts by itself when you open an app (30 to 60 seconds)')),
+    session.DEMARRAGE: (T('macOS démarre…', 'macOS is starting…'), T('Encore quelques instants', 'Just a moment')),
+    session.ARRET: (T('macOS s’arrête…', 'macOS is stopping…'), T('Quelques secondes', 'A few seconds')),
+    session.BUREAU: (T('Le bureau macOS est ouvert', 'The macOS desktop is open'), T('Les applications s’ouvriront dans sa fenêtre', 'Apps will open in its window')),
+    session.AUTRE: (T('macOS est utilisé depuis un terminal', 'macOS is being used from a terminal'), T('Arrête-le depuis ce terminal', 'Stop it from that terminal')),
 }
 
 
@@ -39,7 +40,7 @@ def en_fond(travail, suite=None):
         except installation.Refus as e:
             r = e
         except Exception as e:
-            r = installation.Refus(f'Erreur inattendue : {e}')
+            r = installation.Refus(T(f'Erreur inattendue : {e}', f'Unexpected error: {e}'))
         if suite:
             GLib.idle_add(lambda: suite(r) and False)
     threading.Thread(target=f, daemon=True).start()
@@ -89,14 +90,14 @@ class Tuile(Gtk.FlowBoxChild):
 
     def contexte(self, _, n, x, y):
         m, s = Gio.Menu(), Gio.Menu()
-        s.append('Ouvrir', 'tuile.ouvrir')
+        s.append(T('Ouvrir', 'Open'), 'tuile.ouvrir')
         if types_fichiers.a_declarer(self.app.types):
-            s.append('Ouvrir un fichier…', 'tuile.fichier')
-        s.append('Afficher dans le menu de Linux', 'tuile.menu')
+            s.append(T('Ouvrir un fichier…', 'Open a File…'), 'tuile.fichier')
+        s.append(T('Afficher dans le menu de Linux', 'Show in the Linux Menu'), 'tuile.menu')
         m.append_section(None, s)
         if self.app.installee:
             s = Gio.Menu()
-            s.append('Désinstaller…', 'tuile.desinstaller')
+            s.append(T('Désinstaller…', 'Uninstall…'), 'tuile.desinstaller')
             m.append_section(None, s)
         p = Gtk.PopoverMenu(menu_model=m, has_arrow=False, halign=Gtk.Align.START)
         p.set_parent(self.bouton)
@@ -114,26 +115,26 @@ class Tuile(Gtk.FlowBoxChild):
 
 class Fenetre(Adw.ApplicationWindow):
     def __init__(self, application):
-        super().__init__(application=application, title='Launcher macOS', default_width=920, default_height=720, width_request=380, height_request=420)
+        super().__init__(application=application, title=T('Launcher macOS', 'macOS Launcher'), default_width=920, default_height=720, width_request=380, height_request=420)
         self.etat, self.tuiles, self.rangs, self.rangs_ouvre, self.ferme = None, [], {}, {}, False
         self.verifie_en_cours = False
 
         entete = Adw.HeaderBar()
         self.pile = Adw.ViewStack()
         entete.set_title_widget(Adw.ViewSwitcher(stack=self.pile, policy=Adw.ViewSwitcherPolicy.WIDE))
-        ajout = Gtk.Button(tooltip_text='Installer une application (.dmg, .pkg, .zip)', child=Adw.ButtonContent(icon_name='list-add-symbolic', label='Installer'))
+        ajout = Gtk.Button(tooltip_text=T('Installer une application (.dmg, .pkg, .zip)', 'Install an app (.dmg, .pkg, .zip)'), child=Adw.ButtonContent(icon_name='list-add-symbolic', label=T('Installer', 'Install')))
         ajout.connect('clicked', lambda *_: self.choisir_fichier())
         entete.pack_start(ajout)
-        self.loupe = Gtk.ToggleButton(icon_name='system-search-symbolic', tooltip_text='Rechercher (Ctrl+F)')
+        self.loupe = Gtk.ToggleButton(icon_name='system-search-symbolic', tooltip_text=T('Rechercher (Ctrl+F)', 'Search (Ctrl+F)'))
         m = Gio.Menu()
-        m.append('Montrer les applications qui ne marchent pas encore', 'win.defauts')
+        m.append(T('Montrer les applications qui ne marchent pas encore', 'Show Apps That Don’t Work Yet'), 'win.defauts')
         entete.pack_end(Gtk.MenuButton(icon_name='open-menu-symbolic', menu_model=m, tooltip_text='Menu'))
         entete.pack_end(self.loupe)
         self.defauts = Gio.SimpleAction.new_stateful('defauts', None, GLib.Variant('b', False))
         self.defauts.connect('change-state', lambda a, v: (a.set_state(v), self.filtrer()))
         self.add_action(self.defauts)
 
-        self.cherche = Gtk.SearchEntry(placeholder_text='Rechercher une application', hexpand=True)
+        self.cherche = Gtk.SearchEntry(placeholder_text=T('Rechercher une application', 'Search for an app'), hexpand=True)
         self.cherche.connect('search-changed', lambda *_: self.filtrer())
         self.cherche.connect('activate', lambda *_: self.ouvrir_premiere())
         barre = Gtk.SearchBar(child=Adw.Clamp(child=self.cherche, maximum_size=420))
@@ -156,12 +157,12 @@ class Fenetre(Adw.ApplicationWindow):
         e.append(t)
         self.patience = Adw.Spinner(visible=False, width_request=24, height_request=24)
         e.append(self.patience)
-        self.b_bureau = Gtk.Button(label='Ouvrir le bureau', valign=Gtk.Align.CENTER, tooltip_text='Tout le bureau macOS, avec le Dock et le Finder, dans une seule fenêtre')
+        self.b_bureau = Gtk.Button(label=T('Ouvrir le bureau', 'Open Desktop'), valign=Gtk.Align.CENTER, tooltip_text=T('Tout le bureau macOS, avec le Dock et le Finder, dans une seule fenêtre', 'The whole macOS desktop, with the Dock and the Finder, in a single window'))
         self.b_bureau.connect('clicked', lambda *_: self.commande(session.demarrer_bureau))
-        self.b_demarrer = Gtk.Button(label='Démarrer', valign=Gtk.Align.CENTER, css_classes=['suggested-action'],
-                                     tooltip_text='Démarre macOS en arrière-plan : les applications s’ouvriront ensuite tout de suite')
+        self.b_demarrer = Gtk.Button(label=T('Démarrer', 'Start'), valign=Gtk.Align.CENTER, css_classes=['suggested-action'],
+                                     tooltip_text=T('Démarre macOS en arrière-plan : les applications s’ouvriront ensuite tout de suite', 'Starts macOS in the background: apps will then open right away'))
         self.b_demarrer.connect('clicked', lambda *_: self.commande(session.demarrer))
-        self.b_arreter = Gtk.Button(label='Arrêter', valign=Gtk.Align.CENTER, css_classes=['destructive-action'])
+        self.b_arreter = Gtk.Button(label=T('Arrêter', 'Stop'), valign=Gtk.Align.CENTER, css_classes=['destructive-action'])
         self.b_arreter.connect('clicked', lambda *_: self.arreter())
         for b in (self.b_bureau, self.b_demarrer, self.b_arreter):
             e.append(b)
@@ -170,7 +171,7 @@ class Fenetre(Adw.ApplicationWindow):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=12, margin_bottom=24, margin_start=18, margin_end=18)
         page.append(e)
         self.sections = []
-        for titre in ('Applications installées', 'Fournies avec macOS'):
+        for titre in (T('Applications installées', 'Installed Apps'), T('Fournies avec macOS', 'Included with macOS')):
             b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             b.append(Gtk.Label(label=titre, xalign=0, css_classes=['title-4'], margin_start=6))
             f = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=2, max_children_per_line=12, column_spacing=4, row_spacing=4)
@@ -178,32 +179,33 @@ class Fenetre(Adw.ApplicationWindow):
             b.append(f)
             page.append(b)
             self.sections.append((b, f))
-        self.vide = Adw.StatusPage(icon_name='system-search-symbolic', title='Aucune application trouvée', visible=False, vexpand=True)
+        self.vide = Adw.StatusPage(icon_name='system-search-symbolic', title=T('Aucune application trouvée', 'No Apps Found'), visible=False, vexpand=True)
         page.append(self.vide)
         defil = Gtk.ScrolledWindow(child=Adw.Clamp(child=page, maximum_size=1300), hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         self.pile.add_titled_with_icon(defil, 'apps', 'Applications', 'view-app-grid-symbolic')
 
         # page 2 : menu de Linux
         self.page_menu = Adw.PreferencesPage()
-        self.groupe = Adw.PreferencesGroup(title='Applications du menu de Linux')
-        tout = self.b_retirer = Gtk.Button(label='Tout retirer', valign=Gtk.Align.CENTER, css_classes=['flat'])
+        self.groupe = Adw.PreferencesGroup(title=T('Applications du menu de Linux', 'Apps in the Linux Menu'))
+        tout = self.b_retirer = Gtk.Button(label=T('Tout retirer', 'Remove All'), valign=Gtk.Align.CENTER, css_classes=['flat'])
         tout.connect('clicked', lambda *_: self.tout_retirer())
         self.groupe.set_header_suffix(tout)
         self.page_menu.add(self.groupe)
-        self.pile.add_titled_with_icon(self.page_menu, 'menu', 'Menu de Linux', 'view-list-symbolic')
+        self.pile.add_titled_with_icon(self.page_menu, 'menu', T('Menu de Linux', 'Linux Menu'), 'view-list-symbolic')
 
         # page 3 : « Ouvrir avec » du gestionnaire de fichiers
         page = Adw.PreferencesPage()
-        self.groupe_ouvre = Adw.PreferencesGroup(title='Ouvrir tes fichiers de Linux', description='Les applications cochées sont proposées par un clic droit '
-            'sur un fichier, puis « Ouvrir avec ». Tes applications habituelles restent celles du double-clic.')
+        self.groupe_ouvre = Adw.PreferencesGroup(title=T('Ouvrir tes fichiers de Linux', 'Open Your Linux Files'), description=T(
+            'Les applications cochées sont proposées par un clic droit sur un fichier, puis « Ouvrir avec ». Tes applications habituelles restent celles du double-clic.',
+            'The apps you turn on are offered when you right-click a file and choose “Open With”. Double-clicking still opens your usual apps.'))
         page.add(self.groupe_ouvre)
-        self.pile.add_titled_with_icon(page, 'ouvrir', 'Ouvrir avec', 'document-open-symbolic')
+        self.pile.add_titled_with_icon(page, 'ouvrir', T('Ouvrir avec', 'Open With'), 'document-open-symbolic')
 
         v = Adw.ToolbarView()
         v.add_top_bar(entete)
         v.add_top_bar(barre)
         self.depot = Gtk.Box(css_classes=['depot'], visible=False, can_target=False, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
-        self.depot.append(Gtk.Label(label='Dépose ici le fichier à installer', css_classes=['title-2'], hexpand=True))
+        self.depot.append(Gtk.Label(label=T('Dépose ici le fichier à installer', 'Drop the file to install here'), css_classes=['title-2'], hexpand=True))
         o = Gtk.Overlay(child=self.pile)
         o.add_overlay(self.depot)
         self.bulles = Adw.ToastOverlay(child=o)
@@ -276,7 +278,7 @@ class Fenetre(Adw.ApplicationWindow):
     def compter(self):
         n = sum(a.dans_menu for a in self.apps)
         self.b_retirer.set_sensitive(n > 0)
-        self.groupe.set_description(f'{n or "Aucune"} application{"s" if n > 1 else ""} macOS dans le menu de Linux. Toutes restent disponibles dans ce Launcher.')
+        self.groupe.set_description(T(f'{n or "Aucune"} application{"s" if n > 1 else ""} macOS dans le menu de Linux. Toutes restent disponibles dans ce Launcher.', f'{n or "No"} macOS app{"" if n == 1 else "s"} in the Linux menu. All of them stay available in this Launcher.'))
 
     def choisir(self, app, oui):
         if app.dans_menu != oui:
@@ -317,9 +319,9 @@ class Fenetre(Adw.ApplicationWindow):
         self.etat, self.ouvertes = e, ouvertes if e == session.MARCHE else {}
         if e == session.MARCHE:
             n = len(self.ouvertes)
-            titre = 'macOS est en marche'
-            detail = (f'{n} application{"s" if n > 1 else ""} ouverte{"s" if n > 1 else ""}' if n else 'Aucune application ouverte') + \
-                     (' · s’arrête tout seul une minute après la dernière' if auto else '')
+            titre = T('macOS est en marche', 'macOS is running')
+            detail = T((f'{n} application{"s" if n > 1 else ""} ouverte{"s" if n > 1 else ""}' if n else 'Aucune application ouverte'), (f'{n} app{"s" if n > 1 else ""} open' if n else 'No apps open')) + \
+                     (T(' · s’arrête tout seul une minute après la dernière', ' · stops by itself a minute after the last one closes') if auto else '')
         else:
             titre, detail = TEXTES[e]
         self.titre.set_label(titre)
@@ -338,22 +340,22 @@ class Fenetre(Adw.ApplicationWindow):
     def commande(self, f):
         self.b_demarrer.set_visible(False)
         self.b_bureau.set_visible(False)
-        en_fond(f, lambda r: self.erreur('macOS n’a pas pu démarrer', r) if r else None)
+        en_fond(f, lambda r: self.erreur(T('macOS n’a pas pu démarrer', 'macOS Couldn’t Start'), r) if r else None)
 
     def arreter(self):
         if self.etat == session.MARCHE and self.ouvertes:
-            self.question('Arrêter macOS ?', 'Ces applications seront fermées sans enregistrer : ' + ', '.join(sorted(self.ouvertes.values())) + '.',
-                          'Arrêter', lambda: en_fond(session.arreter), danger=True)
+            self.question(T('Arrêter macOS ?', 'Stop macOS?'), T('Ces applications seront fermées sans enregistrer : ', 'These apps will be closed without saving: ') + ', '.join(sorted(self.ouvertes.values())) + '.',
+                          T('Arrêter', 'Stop'), lambda: en_fond(session.arreter), danger=True)
         elif self.etat == session.BUREAU:
-            self.question('Fermer le bureau macOS ?', 'Les applications ouvertes seront fermées sans enregistrer.', 'Fermer', lambda: en_fond(session.arreter), danger=True)
+            self.question(T('Fermer le bureau macOS ?', 'Close the macOS Desktop?'), T('Les applications ouvertes seront fermées sans enregistrer.', 'Open apps will be closed without saving.'), T('Fermer', 'Close'), lambda: en_fond(session.arreter), danger=True)
         else:
             en_fond(session.arreter)
 
     def ouvrir_fichier(self, t):
-        f = Gtk.FileFilter(name=f'Fichiers pour {t.app.nom}')
+        f = Gtk.FileFilter(name=T(f'Fichiers pour {t.app.nom}', f'Files for {t.app.nom}'))
         for m in types_fichiers.a_declarer(t.app.types):
             f.add_mime_type(m)
-        tous = Gtk.FileFilter(name='Tous les fichiers')
+        tous = Gtk.FileFilter(name=T('Tous les fichiers', 'All files'))
         tous.add_pattern('*')
         l = Gio.ListStore.new(Gtk.FileFilter)
         l.append(f)
@@ -365,19 +367,19 @@ class Fenetre(Adw.ApplicationWindow):
             except GLib.Error:
                 return # annulé
             self.lancer(t, [c for c in chemins if c])
-        Gtk.FileDialog(title=f'Ouvrir avec {t.app.nom}', filters=l, default_filter=f).open_multiple(self, None, fini)
+        Gtk.FileDialog(title=T(f'Ouvrir avec {t.app.nom}', f'Open with {t.app.nom}'), filters=l, default_filter=f).open_multiple(self, None, fini)
 
     def lancer(self, t, fichiers=()):
         if t.attente:
             return
         if self.etat == session.ARRET:
-            self.bulle('macOS est en train de s’arrêter : l’application s’ouvrira juste après.')
+            self.bulle(T('macOS est en train de s’arrêter : l’application s’ouvrira juste après.', 'macOS is stopping: the app will open right after.'))
         t.occupe(True)
 
         def fini(r):
             if r:
                 t.occupe(False)
-                self.erreur(f'« {t.app.nom} » ne s’est pas ouverte', r)
+                self.erreur(T(f'« {t.app.nom} » ne s’est pas ouverte', f'“{t.app.nom}” Didn’t Open'), r)
             elif self.etat == session.BUREAU:
                 t.occupe(False)
         en_fond(lambda: session.ouvrir(t.app, fichiers), fini)
@@ -385,12 +387,12 @@ class Fenetre(Adw.ApplicationWindow):
     # ---- installation
 
     def choisir_fichier(self):
-        f = Gtk.FileFilter(name='Applications macOS (.dmg, .pkg, .zip, .tar)')
+        f = Gtk.FileFilter(name=T('Applications macOS (.dmg, .pkg, .zip, .tar)', 'macOS apps (.dmg, .pkg, .zip, .tar)'))
         for x in installation.EXTENSIONS:
             f.add_suffix(x[1:])
         l = Gio.ListStore.new(Gtk.FileFilter)
         l.append(f)
-        d = Gtk.FileDialog(title='Choisir l’application à installer', filters=l, default_filter=f)
+        d = Gtk.FileDialog(title=T('Choisir l’application à installer', 'Choose the App to Install'), filters=l, default_filter=f)
         tele = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
         if tele:
             d.set_initial_folder(Gio.File.new_for_path(tele))
@@ -408,13 +410,13 @@ class Fenetre(Adw.ApplicationWindow):
         if chemins:
             self.installer(chemins[0])
         if len(chemins) > 1:
-            self.bulle('Une application à la fois : seul le premier fichier est pris.')
+            self.bulle(T('Une application à la fois : seul le premier fichier est pris.', 'One app at a time: only the first file is used.'))
         return bool(chemins)
 
     def installer(self, chemin):
         if not chemin:
-            return self.erreur('Fichier inaccessible', 'Copie d’abord ce fichier sur ton ordinateur.')
-        attente = self.attendre(f'Lecture de « {Path(chemin).name} »…')
+            return self.erreur(T('Fichier inaccessible', 'File Not Accessible'), T('Copie d’abord ce fichier sur ton ordinateur.', 'Copy this file to your computer first.'))
+        attente = self.attendre(T(f'Lecture de « {Path(chemin).name} »…', f'Reading “{Path(chemin).name}”…'))
         TRAVAIL.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.mkdtemp(dir=TRAVAIL)
 
@@ -422,7 +424,7 @@ class Fenetre(Adw.ApplicationWindow):
             attente.force_close()
             if isinstance(r, installation.Refus) or not r[0]:
                 nettoyer()
-                return self.erreur('Installation impossible', str(r) if isinstance(r, installation.Refus) else '\n'.join(r[1]))
+                return self.erreur(T('Installation impossible', 'Installation Failed'), str(r) if isinstance(r, installation.Refus) else '\n'.join(r[1]))
             self.confirmer(r[0], r[1], nettoyer)
         nettoyer = lambda: en_fond(lambda: shutil.rmtree(tmp, ignore_errors=True))
         en_fond(lambda: installation.preparer(chemin, tmp), lu)
@@ -435,25 +437,25 @@ class Fenetre(Adw.ApplicationWindow):
         for a in apps:
             avant = deja.get(a.chemin.name)
             r = Adw.ActionRow(title=GLib.markup_escape_text(a.nom), subtitle=GLib.markup_escape_text(
-                f'Version {a.version}' + (f', remplace la version {avant.version}' if avant else '')))
+                T(f'Version {a.version}' + (f', remplace la version {avant.version}' if avant else ''), f'Version {a.version}' + (f', replaces version {avant.version}' if avant else ''))))
             r.add_prefix(image(a, 48))
             c = Gtk.CheckButton(active=True, valign=Gtk.Align.CENTER, visible=len(apps) > 1)
             r.add_suffix(c)
             cases.append((a, c))
             g.append(r)
-        menu = Adw.SwitchRow(title='Afficher dans le menu de Linux', active=True)
+        menu = Adw.SwitchRow(title=T('Afficher dans le menu de Linux', 'Show in the Linux Menu'), active=True)
         g.append(menu)
-        texte = 'N’installe que des applications en qui tu as confiance : elles tournent avec tes droits.'
+        texte = T('N’installe que des applications en qui tu as confiance : elles tournent avec tes droits.', 'Only install apps you trust: they run with your own rights.')
         if refus:
-            texte += '\n\nIgnoré : ' + ' '.join(refus)
+            texte += T('\n\nIgnoré : ', '\n\nSkipped: ') + ' '.join(refus)
 
         def oui():
             choix = [a for a, c in cases if c.get_active()]
             occupees = [a.nom for a in choix if a.ident in self.ouvertes]
             if occupees or not choix:
                 nettoyer()
-                return self.erreur('Application ouverte', f'Ferme d’abord {", ".join(occupees)}, puis recommence.') if occupees else None
-            attente, montrer = self.attendre('Installation…'), menu.get_active()
+                return self.erreur(T('Application ouverte', 'App Is Open'), T(f'Ferme d’abord {", ".join(occupees)}, puis recommence.', f'Close {", ".join(occupees)} first, then try again.')) if occupees else None
+            attente, montrer = self.attendre(T('Installation…', 'Installing…')), menu.get_active()
 
             def travail():
                 r = [installation.installer(a) for a in choix]
@@ -468,16 +470,16 @@ class Fenetre(Adw.ApplicationWindow):
                 nettoyer()
                 self.recharger()
                 if isinstance(r, installation.Refus):
-                    return self.erreur('Installation impossible', str(r))
+                    return self.erreur(T('Installation impossible', 'Installation Failed'), str(r))
                 ident = r[0].ident
-                self.bulle(f'{", ".join(a.nom for a in r)} : installation terminée', 'Ouvrir',
+                self.bulle(T(f'{", ".join(a.nom for a in r)} : installation terminée', f'{", ".join(a.nom for a in r)} installed'), T('Ouvrir', 'Open'),
                            lambda: next((self.lancer(t) for t in self.tuiles if t.app.ident == ident), None))
             en_fond(travail, fini)
-        self.question('Installer cette application ?' if len(apps) == 1 else 'Installer ces applications ?', texte, 'Installer', oui, extra=g, non=nettoyer)
+        self.question(T('Installer cette application ?', 'Install This App?') if len(apps) == 1 else T('Installer ces applications ?', 'Install These Apps?'), texte, T('Installer', 'Install'), oui, extra=g, non=nettoyer)
 
     def desinstaller(self, app):
         if app.ident in self.ouvertes:
-            return self.erreur('Application ouverte', f'Ferme d’abord « {app.nom} », puis recommence.')
+            return self.erreur(T('Application ouverte', 'App Is Open'), T(f'Ferme d’abord « {app.nom} », puis recommence.', f'Close “{app.nom}” first, then try again.'))
 
         def retirer(corbeille):
             def travail():
@@ -494,19 +496,19 @@ class Fenetre(Adw.ApplicationWindow):
 
             def fini(r):
                 if r is False:
-                    return self.question('Supprimer définitivement ?', f'« {app.nom} » ne peut pas aller dans la corbeille.', 'Supprimer', lambda: retirer(False), danger=True)
+                    return self.question(T('Supprimer définitivement ?', 'Delete Permanently?'), T(f'« {app.nom} » ne peut pas aller dans la corbeille.', f'“{app.nom}” can’t be moved to the trash.'), T('Supprimer', 'Delete'), lambda: retirer(False), danger=True)
                 self.recharger()
                 if isinstance(r, installation.Refus):
-                    return self.erreur('Désinstallation impossible', str(r))
-                self.bulle(f'{app.nom} est ' + ('dans la corbeille' if corbeille else 'supprimée'))
+                    return self.erreur(T('Désinstallation impossible', 'Uninstall Failed'), str(r))
+                self.bulle(T(f'{app.nom} est ' + ('dans la corbeille' if corbeille else 'supprimée'), f'{app.nom} ' + ('moved to the trash' if corbeille else 'deleted')))
             en_fond(travail, fini)
-        self.question(f'Désinstaller « {app.nom} » ?', 'L’application ira dans la corbeille. Tes documents et ses réglages sont conservés.', 'Désinstaller', lambda: retirer(True), danger=True)
+        self.question(T(f'Désinstaller « {app.nom} » ?', f'Uninstall “{app.nom}”?'), T('L’application ira dans la corbeille. Tes documents et ses réglages sont conservés.', 'The app will go to the trash. Your documents and its settings are kept.'), T('Désinstaller', 'Uninstall'), lambda: retirer(True), danger=True)
 
     # ---- dialogues
 
     def question(self, titre, texte, action, oui, danger=False, extra=None, non=None):
         d = Adw.AlertDialog(heading=titre, body=texte, close_response='non', default_response='oui' if not danger else 'non')
-        d.add_response('non', 'Annuler')
+        d.add_response('non', T('Annuler', 'Cancel'))
         d.add_response('oui', action)
         d.set_response_appearance('oui', Adw.ResponseAppearance.DESTRUCTIVE if danger else Adw.ResponseAppearance.SUGGESTED)
         if extra:
@@ -541,7 +543,7 @@ class Launcher(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        GLib.set_application_name('Launcher macOS')
+        GLib.set_application_name(T('Launcher macOS', 'macOS Launcher'))
         shutil.rmtree(TRAVAIL, ignore_errors=True) # restes d'une installation interrompue
         c = Gtk.CssProvider()
         c.load_from_string(STYLE)

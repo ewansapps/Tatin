@@ -2,6 +2,7 @@
 import lzma, os, plistlib, shutil, struct, subprocess
 from pathlib import Path
 from catalogue import INSTALLEES, ouvrir
+from langue import T
 
 X86_64, ARM64 = 0x01000007, 0x0100000c
 VERSION_MACOS = 26
@@ -35,11 +36,11 @@ def architectures(f):
 def extraire_7z(f, dest):
     r = lancer('7z', 'x', '-y', '-snld', f'-o{dest}', f)
     if 'Wrong password' in r.stdout + r.stderr or 'Encrypted' in r.stderr:
-        raise Refus('Cette image disque est protégée par un mot de passe.')
+        raise Refus(T('Cette image disque est protégée par un mot de passe.', 'This disk image is protected by a password.'))
     # le raccourci vers /Applications est refusé par 7z : sans importance
     graves = [l for l in r.stderr.splitlines() if l.startswith('ERROR') and 'link' not in l.lower()]
     if graves:
-        raise Refus('Cette image disque est illisible ou abîmée. Essaie de la télécharger à nouveau.')
+        raise Refus(T('Cette image disque est illisible ou abîmée. Essaie de la télécharger à nouveau.', 'This disk image is unreadable or damaged. Try downloading it again.'))
     return r
 
 
@@ -51,7 +52,7 @@ def extraire_dmg(f, dest):
         extraire_7z(partie, dest / f'partie{n}')
         partie.unlink()
     if r.returncode and not any(dest.rglob('*')):
-        raise Refus('Image disque illisible (format inconnu ou fichier abîmé).')
+        raise Refus(T('Image disque illisible (format inconnu ou fichier abîmé).', 'Unreadable disk image (unknown format or damaged file).'))
 
 
 def depbzx(src, dest):
@@ -70,7 +71,7 @@ def extraire_pkg(f, dest):
     r = lancer('bsdtar', '-xf', f, '-C', brut)
     charges = [p for p in brut.rglob('Payload') if p.is_file()]
     if not charges:
-        raise Refus('Ce paquet ne contient aucune application.' if not r.returncode else 'Paquet illisible.')
+        raise Refus(T('Ce paquet ne contient aucune application.', 'This package doesn’t contain any apps.') if not r.returncode else T('Paquet illisible.', 'Unreadable package.'))
     for n, p in enumerate(charges):
         tete = open(p, 'rb').read(4)
         if tete == b'pbzx':
@@ -84,7 +85,7 @@ def extraire_pkg(f, dest):
             pass
         o = (dest / f'contenu{n}' / lieu).resolve()
         if not o.is_relative_to(dest.resolve()):
-            raise Refus('Paquet refusé : emplacement d’installation anormal.')
+            raise Refus(T('Paquet refusé : emplacement d’installation anormal.', 'Package refused: abnormal installation location.'))
         o.mkdir(parents=True, exist_ok=True)
         lancer('bsdtar', '-xf', p, '-C', o)
     shutil.rmtree(brut)
@@ -107,18 +108,18 @@ def verifier(chemin):
     try:
         app = ouvrir(chemin)
     except Exception:
-        raise Refus(f'« {chemin.name} » n’est pas une application macOS complète.')
+        raise Refus(T(f'« {chemin.name} » n’est pas une application macOS complète.', f'“{chemin.name}” isn’t a complete macOS app.'))
     exe = app.info.get('CFBundleExecutable') or chemin.stem
     binaire = chemin / 'Contents/MacOS' / str(exe)
     archs = architectures(binaire)
     if archs and X86_64 not in archs:
-        raise Refus(f'« {app.nom} » n’existe que pour les Mac Apple Silicon (M1 et suivants). Cherche une version « Intel » ou « Universal ».'
-                    if ARM64 in archs else f'« {app.nom} » est prévue pour un processeur trop ancien.')
+        raise Refus(T(f'« {app.nom} » n’existe que pour les Mac Apple Silicon (M1 et suivants). Cherche une version « Intel » ou « Universal ».', f'“{app.nom}” only runs on Apple silicon Macs (M1 and later). Look for an “Intel” or “Universal” version.')
+                    if ARM64 in archs else T(f'« {app.nom} » est prévue pour un processeur trop ancien.', f'“{app.nom}” was made for a processor that is too old.'))
     if not binaire.is_file():
-        raise Refus(f'« {app.nom} » est incomplète : son programme principal est introuvable.')
+        raise Refus(T(f'« {app.nom} » est incomplète : son programme principal est introuvable.', f'“{app.nom}” is incomplete: its main program is missing.'))
     mini = str(app.info.get('LSMinimumSystemVersion') or '0').split('.')[0]
     if mini.isdigit() and int(mini) > VERSION_MACOS:
-        raise Refus(f'« {app.nom} » demande macOS {mini}, plus récent que celui-ci ({VERSION_MACOS}).')
+        raise Refus(T(f'« {app.nom} » demande macOS {mini}, plus récent que celui-ci ({VERSION_MACOS}).', f'“{app.nom}” requires macOS {mini}, newer than this one ({VERSION_MACOS}).'))
     return app
 
 
@@ -136,9 +137,9 @@ def preparer(source, tmp):
         elif nom.endswith(EXTENSIONS):
             r = lancer('bsdtar', '-xf', source, '-C', tmp)
             if r.returncode and not chercher(tmp):
-                raise Refus('Cette archive est illisible ou abîmée. Essaie de la télécharger à nouveau.')
+                raise Refus(T('Cette archive est illisible ou abîmée. Essaie de la télécharger à nouveau.', 'This archive is unreadable or damaged. Try downloading it again.'))
         else:
-            raise Refus('Format non reconnu. Formats acceptés : .dmg, .pkg, .zip, .tar et dossiers .app.')
+            raise Refus(T('Format non reconnu. Formats acceptés : .dmg, .pkg, .zip, .tar et dossiers .app.', 'Unknown format. Accepted formats: .dmg, .pkg, .zip, .tar and .app folders.'))
         apps = chercher(tmp)
         if not apps: # une image disque ou un paquet peut en cacher un autre
             for dedans in [p for p in tmp.rglob('*') if p.suffix.lower() in ('.pkg', '.dmg') and p.is_file()][:3]:
@@ -147,7 +148,7 @@ def preparer(source, tmp):
                 (extraire_dmg if dedans.suffix.lower() == '.dmg' else extraire_pkg)(dedans, d)
                 apps += chercher(d)
     if not apps:
-        raise Refus('Aucune application trouvée dans ce fichier.')
+        raise Refus(T('Aucune application trouvée dans ce fichier.', 'No apps found in this file.'))
     bonnes, refus = [], []
     for a in apps:
         try:
@@ -167,7 +168,7 @@ def installer(app):
     r = lancer('cp', '-a', '--reflink=auto', app.chemin, neuf)
     if r.returncode:
         shutil.rmtree(neuf, ignore_errors=True)
-        raise Refus('Copie impossible : ' + (r.stderr.splitlines() or ['erreur inconnue'])[-1])
+        raise Refus(T('Copie impossible : ', 'Copy failed: ') + (r.stderr.splitlines() or [T('erreur inconnue', 'unknown error')])[-1])
     for racine, dossiers, fichiers in os.walk(neuf):
         os.chmod(racine, os.stat(racine).st_mode | 0o755)
         for f in fichiers:

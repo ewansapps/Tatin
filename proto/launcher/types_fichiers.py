@@ -1,6 +1,7 @@
 """Types de fichiers (MIME) qu'une application macOS sait ouvrir, d'après son Info.plist, pour « Ouvrir avec » de Linux."""
 import functools, json, os, plistlib, shutil, subprocess, sys, tempfile
 from pathlib import Path
+from langue import T
 
 TOUS = 'application/octet-stream'                                   # « n'importe quel fichier »
 GENERIQUES = {'public.data', 'public.item', 'public.content', 'public.composite-content'}
@@ -144,15 +145,15 @@ def types(info, systeme):
 def resume(mimes):
     """Quelques mots pour l'utilisateur."""
     if TOUS in mimes:
-        return 'Textes (et tout autre fichier, depuis l’application)'
+        return T('Textes (et tout autre fichier, depuis l’application)', 'Text (and any other file, from the app itself)')
     s = set(mimes)
-    mots = [n for n, t in (('PDF', lambda m: m == 'application/pdf'), ('images', lambda m: m.startswith('image/')), ('sons', lambda m: m.startswith('audio/')),
-                           ('vidéos', lambda m: m.startswith('video/')), ('pages web', lambda m: m in ('text/html', 'application/xhtml+xml')),
-                           ('agendas', lambda m: m == 'text/calendar'), ('fiches de contact', lambda m: m == 'text/vcard'),
-                           ('textes', lambda m: m.startswith('text/') and m not in ('text/html', 'text/calendar', 'text/vcard', 'text/x-ldif')), ('polices', lambda m: m.startswith('font/')),
-                           ('livres', lambda m: 'epub' in m)) if any(t(m) for m in s)]
+    mots = [n for n, t in (('PDF', lambda m: m == 'application/pdf'), (T('images', 'images'), lambda m: m.startswith('image/')), (T('sons', 'sounds'), lambda m: m.startswith('audio/')),
+                           (T('vidéos', 'videos'), lambda m: m.startswith('video/')), (T('pages web', 'web pages'), lambda m: m in ('text/html', 'application/xhtml+xml')),
+                           (T('agendas', 'calendars'), lambda m: m == 'text/calendar'), (T('fiches de contact', 'contact cards'), lambda m: m == 'text/vcard'),
+                           (T('textes', 'text'), lambda m: m.startswith('text/') and m not in ('text/html', 'text/calendar', 'text/vcard', 'text/x-ldif')), (T('polices', 'fonts'), lambda m: m.startswith('font/')),
+                           (T('livres', 'books'), lambda m: 'epub' in m)) if any(t(m) for m in s)]
     if not mots:
-        return f'{len(s)} type{"s" if len(s) > 1 else ""} de fichier'
+        return T(f'{len(s)} type{"s" if len(s) > 1 else ""} de fichier', f'{len(s)} file type{"s" if len(s) > 1 else ""}')
     return (', '.join(mots)[:1].upper() if mots[0] != 'PDF' else 'P') + ', '.join(mots)[1:]
 
 

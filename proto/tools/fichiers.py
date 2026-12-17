@@ -6,6 +6,8 @@ ailleurs (NAS, clé USB, archive, dossier caché) est copié dans les Téléchar
 l'utilisateur vont sur la sortie d'erreur, un par ligne."""
 import os, shutil, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'launcher'))
+from langue import T
 
 MAISON = Path(os.environ.get('OPENMAC_DOSSIER_MAISON') or Path(__file__).resolve().parents[2] / 'apple-binaries/donnees/maison')
 MAX = 2 << 30
@@ -35,7 +37,7 @@ def copier(f):
         n += 1
         c = d / f'{f.stem} ({n}){f.suffix}'
     if s.st_size > min(MAX, shutil.disk_usage(d).free - (1 << 30)):
-        raise OSError('il est trop gros pour être copié')
+        raise OSError(T('il est trop gros pour être copié', 'it is too big to be copied'))
     shutil.copy2(f, c)
     return c
 
@@ -51,14 +53,14 @@ def main(args):
             m = visible(f, linux)
             if not m:
                 if f.is_dir():
-                    raise OSError('ce dossier n’est pas visible depuis macOS')
+                    raise OSError(T('ce dossier n’est pas visible depuis macOS', 'this folder isn’t visible from macOS'))
                 m = visible(copier(f), linux)
-                dire(f'« {f.name} » est en dehors de ton dossier personnel : une copie est ouverte, dans les Téléchargements de macOS. L’original ne sera pas modifié.')
+                dire(T(f'« {f.name} » est en dehors de ton dossier personnel : une copie est ouverte, dans les Téléchargements de macOS. L’original ne sera pas modifié.', f'“{f.name}” is outside your home folder: a copy was opened, in the macOS Downloads folder. The original won’t be changed.'))
             sys.stdout.buffer.write(os.fsencode(m) + b'\0')
         except FileNotFoundError:
-            dire(f'« {Path(a).name} » est introuvable.')
+            dire(T(f'« {Path(a).name} » est introuvable.', f'“{Path(a).name}” was not found.'))
         except OSError as e:
-            dire(f'« {Path(a).name} » ne peut pas s’ouvrir dans macOS : {e.strerror or e}')
+            dire(T(f'« {Path(a).name} » ne peut pas s’ouvrir dans macOS : {e.strerror or e}', f'“{Path(a).name}” can’t be opened in macOS: {e.strerror or e}'))
 
 
 if __name__ == '__main__':

@@ -8,15 +8,16 @@
 # FOND=/chemin/image.jpg : fond d’écran (JPEG ou PNG), retenu ; FOND=defaut : celui de macOS.
 # Pour en ajouter une ensuite, depuis un autre terminal : tools/lancer.sh Dictionary
 cd "$(dirname "$0")/.." || exit 1
+. tools/langue.sh
 t=3600
 [ "$1" = "-t" ] && { t=$2; shift 2; }
 export OPENMAC_ECRAN=${OPENMAC_ECRAN:-/tmp/openmac-ecran}
 # résolution choisie : retenue pour les sessions suivantes (RESOLUTION=defaut : 1920x1080)
 R=../apple-binaries/donnees/resolution
 case "$RESOLUTION" in
-  defaut) rm -f "$R" ;;
+  defaut|default) rm -f "$R" ;;
   [0-9]*x[0-9]*) echo "$RESOLUTION" > "$R" ;;
-  ?*) echo "RESOLUTION attendue sous la forme 2560x1440 (ou defaut)" >&2; exit 1 ;;
+  ?*) T "RESOLUTION attendue sous la forme 2560x1440 (ou defaut)" "RESOLUTION must look like 2560x1440 (or default)" >&2; exit 1 ;;
 esac
 # mode fenêtres (tools/app.sh) : taille déjà choisie d'après l'écran de Linux
 [ -z "$OPENMAC_RESOLUTION_IMPOSEE" ] && [ -f "$R" ] && export OPENMAC_RESOLUTION=$(cat "$R")

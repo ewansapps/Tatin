@@ -27,6 +27,13 @@ MODELE = 'System/Library/Templates/Data/private/etc'
 U = struct.unpack_from
 
 
+def T(fr, en):
+    e = os.environ.get
+    v = e('LC_ALL') or e('LC_MESSAGES') or e('LANG') or ''
+    v = e('OPENMAC_LANGUE') or (v if v in ('', 'C', 'POSIX') or v.startswith('C.') else e('LANGUAGE') or v)
+    return fr if v.lower().startswith('fr') else en
+
+
 class Erreur(Exception):
     pass
 
@@ -48,7 +55,7 @@ class Distant:
                 self.con.request('GET', self.chemin, headers={'Range': f'bytes={o}-{o + l - 1}'})
                 r = self.con.getresponse()
                 if r.status in (403, 404, 410):
-                    raise Erreur(f'Apple ne propose plus ce macOS ({BUILD}) au téléchargement (réponse {r.status}).')
+                    raise Erreur(T(f'Apple ne propose plus ce macOS ({BUILD}) au téléchargement (réponse {r.status}).', f'Apple no longer offers this macOS ({BUILD}) for download (response {r.status}).'))
                 if r.status != 206:
                     raise OSError(f'réponse {r.status}')
                 while l:
@@ -66,7 +73,7 @@ class Distant:
                 self.con = None
                 echecs += 1
                 if echecs > self.essais:
-                    raise Erreur(f'connexion au serveur d’Apple impossible ou coupée ({e}). Relance le script : il reprendra.') from None
+                    raise Erreur(T(f'connexion au serveur d’Apple impossible ou coupée ({e}). Relance le script : il reprendra.', f'could not reach Apple’s server, or the connection was lost ({e}). Run the script again: it will resume.')) from None
                 time.sleep(min(2 ** echecs, 30))
 
     def lire(self, o, l):
@@ -80,14 +87,14 @@ class Installateur:
         self.d = d = Distant(url)
         magie, hs, _, tc, _, _ = struct.unpack('>4sHHQQI', d.lire(0, 28))
         if magie != b'xar!':
-            raise Erreur("InstallAssistant.pkg n'a pas le format attendu.")
+            raise Erreur(T("InstallAssistant.pkg n'a pas le format attendu.", 'InstallAssistant.pkg does not have the expected format.'))
         toc = zlib.decompress(d.lire(hs, tc)).decode()
         dmgs = [(int(re.search(r'<length>(\d+)', x)[1]), hs + tc + int(re.search(r'<offset>(\d+)', x)[1]))
                 for x in re.findall(r'<data>.*?</data>', toc, re.S)]
         taille, debut = max(dmgs)  # SharedSupport.dmg, de loin le plus gros
         k = d.lire(debut + taille - 512, 512)
         if k[:4] != b'koly':
-            raise Erreur("SharedSupport.dmg n'a pas le format attendu.")
+            raise Erreur(T("SharedSupport.dmg n'a pas le format attendu.", 'SharedSupport.dmg does not have the expected format.'))
         donnees, = U('>Q', k, 24)
         po, pl = U('>QQ', k, 216)
         self.zones, hfs = [], None
@@ -101,7 +108,7 @@ class Installateur:
                 if genre in (0, 1, 2) and sc:
                     self.zones.append(((s0 + sn) * 512, sc * 512, debut + donnees + do + co if genre == 1 else None))
                 elif genre not in (0, 2, 0x7ffffffe, 0xffffffff) and sc:
-                    raise Erreur('SharedSupport.dmg est compressé : ce format n’est pas géré.')
+                    raise Erreur(T('SharedSupport.dmg est compressé : ce format n’est pas géré.', 'SharedSupport.dmg is compressed: this format is not supported.'))
         self.zones.sort()
         self.debuts, self.hfs = [z[0] for z in self.zones], hfs
 
@@ -125,7 +132,7 @@ class Installateur:
         self.zip = zipfile.ZipFile(io.BufferedReader(_Vue(self), 1 << 20))
         info = plistlib.loads(self.zip.read('AssetData/Info.plist'))
         if info.get('Build') != BUILD:
-            raise Erreur(f'version inattendue : {info.get("Build")} au lieu de {BUILD}')
+            raise Erreur(T(f'version inattendue : {info.get("Build")} au lieu de {BUILD}', f'unexpected version: {info.get("Build")} instead of {BUILD}'))
 
     @staticmethod
     def _fourche(b):
@@ -137,7 +144,7 @@ class Installateur:
             o = a - z[0]
             m = min(l, z[1] - o)
             if m <= 0:
-                raise Erreur('SharedSupport.dmg : lecture hors de l’image')
+                raise Erreur(T('SharedSupport.dmg : lecture hors de l’image', 'SharedSupport.dmg: read outside the image'))
             yield (None if z[2] is None else z[2] + o), m
             a += m
             l -= m
@@ -163,7 +170,7 @@ class Installateur:
             if not l:
                 return
         if l:
-            raise Erreur('installateur trop fragmenté : ce format n’est pas géré.')
+            raise Erreur(T('installateur trop fragmenté : ce format n’est pas géré.', 'installer too fragmented: this format is not supported.'))
 
     def lire(self, o, l):
         return b''.join(self._lire(o, l))
@@ -202,7 +209,7 @@ class Installateur:
                 return
             os.unlink(part)
             avance(-info.compress_size)
-        raise Erreur(f'{info.filename} : contenu abîmé, même après un nouvel essai.')
+        raise Erreur(T(f'{info.filename} : contenu abîmé, même après un nouvel essai.', f'{info.filename}: damaged content, even after a second try.'))
 
 
 class _Vue(io.RawIOBase):
@@ -234,7 +241,7 @@ class Pbzx:
 
     def __init__(self, m, o=0):
         if m[o:o + 4] != b'pbzx':
-            raise Erreur('conteneur pbzx attendu')
+            raise Erreur(T('conteneur pbzx attendu', 'pbzx container expected'))
         taille, = U('>Q', m, o + 4)
         self.m, self.blocs, self.debuts, self.n, self.garde = m, [], [], 0, (None, b'')
         o += 12
@@ -255,7 +262,7 @@ class Pbzx:
             b = self.m[o:o + l]
             b = lzma.decompress(b) if l < u else b
             if len(b) != u:
-                raise Erreur('bloc pbzx abîmé')
+                raise Erreur(T('bloc pbzx abîmé', 'damaged pbzx block'))
             self.garde = g = (i, b)
         return g[1]
 
@@ -292,7 +299,7 @@ def archive(p):
     while a < p.n:
         magie, n = struct.unpack('<4sH', p.lire(a, 6))
         if magie not in (b'AA01', b'YAA1'):
-            raise Erreur('Apple Archive attendue')
+            raise Erreur(T('Apple Archive attendue', 'Apple Archive expected'))
         h, q, e, blobs = p.lire(a, n), 6, {}, []
         while q < n:
             k, t = h[q:q + 3].decode(), chr(h[q + 3])
@@ -313,7 +320,7 @@ def archive(p):
                 dat = a, l
             a += l
         if e['PAT'].startswith('/') or '..' in e['PAT'].split('/'):
-            raise Erreur(f'chemin refusé : {e["PAT"]}')
+            raise Erreur(T(f'chemin refusé : {e["PAT"]}', f'path refused: {e["PAT"]}'))
         yield (e, *dat)
 
 
@@ -406,7 +413,7 @@ def systeme(inst, dossier, avance):
                 t = ex.submit(extraire_payload, dossier, n)
                 t.add_done_callback(lambda _: places.release())
                 taches.append(t)
-            avance.dire('  extraction des derniers morceaux…')
+            avance.dire(T('  extraction des derniers morceaux…', '  extracting the last pieces…'))
             for t in as_completed(taches):
                 t.result()
         except BaseException:
@@ -438,7 +445,7 @@ def systeme(inst, dossier, avance):
                 os.utime(f'{dossier}/{d}', (date, date))
     manque = [d for d in attendus if not os.path.lexists(f'{dossier}/{d}')]
     if manque:
-        raise Erreur(f'{len(manque)} fichiers manquent après l’extraction, dont {manque[0]}')
+        raise Erreur(T(f'{len(manque)} fichiers manquent après l’extraction, dont {manque[0]}', f'{len(manque)} files are missing after extraction, including {manque[0]}'))
 
 
 # ---------------------------------------------------------------- cryptex : APFS
@@ -456,7 +463,7 @@ class Apfs:
                 sb = x
         v = self.b(self.omap(U('<Q', sb, 160)[0])[U('<Q', sb, 184)[0]])
         if v[32:36] != b'APSB':
-            raise Erreur('volume APFS attendu')
+            raise Erreur(T('volume APFS attendu', 'APFS volume expected'))
         om, scelle, racine = self.omap(U('<Q', v, 128)[0]), U('<Q', v, 56)[0] & 0x20, U('<Q', v, 136)[0]
         depart = om[racine]
         if scelle:  # les numéros des nœuds sont relatifs à la racine
@@ -503,7 +510,7 @@ class Apfs:
     def parcourir(self, i=2, chemin=''):
         for nom, j in self.dossiers.get(i, ()):
             if nom in ('', '.', '..') or '/' in nom:
-                raise Erreur(f'nom refusé : {nom}')
+                raise Erreur(T(f'nom refusé : {nom}', f'name refused: {nom}'))
             yield chemin + nom, j
             yield from self.parcourir(j, f'{chemin}{nom}/')
 
@@ -524,7 +531,7 @@ def extraire_cryptex(image, dossier):
     suivis de tous les autres octets de l'image : de quoi relire son arborescence sans rien recompresser."""
     m = projeter(image)
     if m[:8] != b'RIDIFF10':
-        raise Erreur('cryptex : format inattendu')
+        raise Erreur(T('cryptex : format inattendu', 'cryptex: unexpected format'))
     controle = Pbzx(m, 62)
     donnees = Pbzx(m, Pbzx(m, controle.fin).fin)
     c = controle.lire(0, controle.n)
@@ -543,13 +550,13 @@ def extraire_cryptex(image, dossier):
             o += p - a
         a = p + l
     if q != len(c) or o != donnees.n:
-        raise Erreur('cryptex : structure inattendue')
+        raise Erreur(T('cryptex : structure inattendue', 'cryptex: unexpected structure'))
     debuts = [b[0] for b in bruts]
 
     def brut(a, l):
         b = bruts[bisect.bisect_right(debuts, a) - 1]
         if a + l > b[0] + b[1]:
-            raise Erreur('cryptex : lecture d’une zone compressée')
+            raise Erreur(T('cryptex : lecture d’une zone compressée', 'cryptex: read inside a compressed area'))
         return donnees.lire(b[2] + a - b[0], l)
 
     v = Apfs(brut)
@@ -565,7 +572,7 @@ def extraire_cryptex(image, dossier):
                     return donnees.morceaux(o, u, ex)
             elif genre == 9 and len(comp) == 17 + u:
                 return (comp[17:],)
-            raise Erreur(f'cryptex : compression {genre} non gérée')
+            raise Erreur(T(f'cryptex : compression {genre} non gérée', f'cryptex: compression {genre} not supported'))
         taille = v.taille(v.inodes[i])
         return (brut(p, min(l, taille - o)) for o, l, p in sorted(v.etendues.get(U('<Q', v.inodes[i], 8)[0], ())) if o < taille)
 
@@ -595,7 +602,7 @@ def extraire_cryptex(image, dossier):
             os.chmod(d, mode | 0o700)
             os.utime(d, (date, date))
     if not os.path.exists(f'{dossier}/dyld-cache/dyld_shared_cache_x86_64h'):
-        raise Erreur('cryptex : bibliothèques x86_64h absentes')
+        raise Erreur(T('cryptex : bibliothèques x86_64h absentes', 'cryptex: x86_64h libraries missing'))
     return nb
 
 
@@ -605,7 +612,7 @@ def cryptex(inst, dossier, avance):
         avance(info.compress_size)
     else:
         inst.prendre(info, image, avance)
-    avance.dire('  décompression des bibliothèques…')
+    avance.dire(T('  décompression des bibliothèques…', '  decompressing the libraries…'))
     extraire_cryptex(image, dossier)
     os.unlink(image)
 
@@ -620,7 +627,8 @@ class Avance:
         if time.monotonic() - self.vu < (0.5 if self.tty else 30):
             return
         self.vu = time.monotonic()
-        t = f'  {self.fait / 1e9:.1f} Go sur {self.total / 1e9:.1f} ({100 * self.fait // self.total} %)'.replace('.', ',')
+        a, b, p = f'{self.fait / 1e9:.1f}', f'{self.total / 1e9:.1f}', 100 * self.fait // self.total
+        t = T(f'  {a} Go sur {b} ({p} %)'.replace('.', ','), f'  {a} of {b} GB ({p}%)')
         print('\r' + t + '   ' if self.tty else t, end='' if self.tty else '\n', flush=True)
 
     def dire(self, t):
@@ -661,7 +669,7 @@ if __name__ == '__main__':
         print(f'\n{e}', file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
-        print('\nInterrompu. Relance le script : il reprendra.', file=sys.stderr)
+        print(T('\nInterrompu. Relance le script : il reprendra.', '\nInterrupted. Run the script again: it will resume.'), file=sys.stderr)
         sys.exit(130)
     except OSError as e:
         print(f'\n{e.strerror or e} {e.filename or ""}', file=sys.stderr)

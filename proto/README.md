@@ -973,3 +973,8 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
 - `tools/fenetres --ecran` donne la plus grande largeur et la plus grande hauteur des écrans de Linux, en pixels logiques (xdg-output, sinon `wl_output`). `app.sh` la transmet au démarrage de macOS (`OPENMAC_RESOLUTION` et `OPENMAC_RESOLUTION_IMPOSEE`, qui ignore la taille retenue pour le bureau complet). `RESOLUTION=LxH` l'impose.
 - Entre 3744 et 3832 pixels de large, macOS passe de lui-même en Retina (échelle 2), quelles que soient la hauteur et la taille physique annoncée. `module.c` demande alors le même mode à l'échelle 1 pour la session (`echelle_un`, fonctions publiques CGDisplay).
 - Essayé dans Hyprland : 1920x1200, 2560x1440, 2560x1600 à l'échelle 1,25 et 3840x2160, avec et sans carte selon les cas. Limites : 3840x2160 au plus ; un écran branché après le démarrage de macOS n'est pris en compte qu'au suivant.
+
+## Français et anglais (17 décembre 2026)
+- Installateur, Launcher, menu et notifications : français si le système est en français, anglais sinon ; `OPENMAC_LANGUE=fr|en` l'impose. Chaque message porte ses deux versions : `T('français', 'English')` (`launcher/langue.py`, `tools/langue.sh`). Pour en ajouter un, écrire les deux.
+- Options en anglais en plus des françaises : `--download`, `--check`, `--redo`… (`installer.sh --help`), `app.sh --start`, `--stop`, `--files`, `menu.py --remove`.
+- Entrées de menu : `Name` en anglais et `Name[fr]`. Restent en français : applications macOS, Navigateur, commentaires, tests.

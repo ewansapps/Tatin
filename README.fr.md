@@ -85,7 +85,7 @@ visible dans `/Users/mac/Linux`, sans ses éléments cachés ; `OPENMAC_DOSSIER_
 | Marche | TextEdit, Calculatrice, Aperçu, Échecs, Plans, Météo, Bourse, Moniteur d'activité, Mail (IMAP et SMTP, essayé avec un serveur local), GarageBand, Navigateur (WebKit), son, Internet, « Ouvrir avec » |
 | Ne marche pas | Spotlight et les recherches qui en dépendent, iCloud, App Store, la liste de Contacts, le glisser-déposer entre Linux et macOS |
 | Sans carte NVIDIA | Les applications ordinaires s'affichent, celles qui exigent Metal (GarageBand…) non |
-| Langue | macOS s'affiche toujours en français |
+| Langue | L'installateur et le Launcher suivent la langue du système (français ou anglais) ; les applications macOS s'affichent toujours en français |
 
 Le détail technique, jour par jour, est dans [proto/README.md](proto/README.md).
 

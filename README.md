@@ -9,7 +9,8 @@
 > **Experimental project.** It has been developed and tested on a single machine, with a single version of macOS.
 > Expect breakage, and keep a copy of any document you open with it.
 >
-> The scripts, the Launcher, the code comments and the technical notes are in French, and macOS itself always runs in French.
+> The installer and the Launcher are in English or French, depending on your system's language. The code comments and technical
+> notes are in French, and macOS itself always runs in French for now.
 
 ## How it works
 
@@ -32,8 +33,8 @@
 ## Installation
 
 ```sh
-./installer.sh --verifier --telecharger   # check: reports what is missing, writes nothing
-./installer.sh --telecharger              # downloads macOS, builds, tests, adds the Launcher to your menu
+./installer.sh --check --download   # reports what is missing, writes nothing
+./installer.sh --download           # downloads macOS, builds, tests, adds the Launcher to your menu
 ```
 
 `scripts/telecharger-macos.py` reads the full macOS installer (18 GB) directly from Apple and only fetches the parts it needs.
@@ -48,8 +49,7 @@ sudo bash scripts/mount-macos-ro.sh       # mounts the macOS partition, read-onl
 sudo bash scripts/mount-macos-ro.sh --umount
 ```
 
-If your macOS volumes are mounted elsewhere, point to them with `--systeme` (System volume) and `--preboot` (Preboot volume).
-`./installer.sh --aide` lists all the options, in French.
+If your macOS volumes are mounted elsewhere, point to them with `--system` and `--preboot`. `./installer.sh --help` lists all the options.
 
 The script can be run again: it resumes an interrupted copy and rebuilds after an update.
 
@@ -57,16 +57,16 @@ The script can be run again: it resumes an interrupted copy and rebuilds after a
 (PolyForm Noncommercial licence: noncommercial use only). Download `nullmoth-nvidia-X.tar.gz` (version 3.4.1 tested), then:
 
 ```sh
-./installer.sh --pilote-gpu nullmoth-nvidia-3.4.1.tar.gz
+./installer.sh --gpu-driver nullmoth-nvidia-3.4.1.tar.gz
 ```
 
 ## Usage
 
-Open **Launcher macOS** from your application menu, or use a terminal:
+Open **macOS Launcher** from your application menu, or use a terminal:
 
 ```sh
 proto/tools/app.sh TextEdit            # open an app
-proto/tools/app.sh --arret             # quit macOS and its apps
+proto/tools/app.sh --stop              # quit macOS and its apps
 proto/tools/bureau.sh                  # the full macOS desktop, in a window
 ```
 
@@ -84,13 +84,13 @@ its hidden items; setting `OPENMAC_DOSSIER_LINUX=` (empty) removes it. This is n
 | Works | TextEdit, Calculator, Preview, Chess, Maps, Weather, Stocks, Activity Monitor, Mail (IMAP and SMTP, tested with a local server), GarageBand, Navigateur (our WebKit browser), sound, Internet, "Open With" |
 | Doesn't work | Spotlight and the searches that rely on it, iCloud, App Store, the Contacts list, drag and drop between Linux and macOS |
 | Without an NVIDIA card | Ordinary apps are displayed; those that require Metal (GarageBand…) are not |
-| Language | macOS always runs in French |
+| Language | The installer and the Launcher follow your system's language (English or French); macOS apps always run in French |
 
 The day-by-day technical notes are in [proto/README.md](proto/README.md) (in French).
 
 ## Uninstalling
 
-Quit macOS, run `proto/tools/menu.py --retirer` to remove its apps from your menu, then delete the project folder and
+Quit macOS, run `proto/tools/menu.py --remove` to remove its apps from your menu, then delete the project folder and
 `~/.local/share/applications/org.openmac.*`. **Your macOS documents are in `apple-binaries/donnees/maison`: move them somewhere
 safe first.**
 

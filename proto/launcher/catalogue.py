@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from PIL import Image
 import types_fichiers
+from langue import FR, T
 
 PROTO = Path(__file__).resolve().parent.parent
 BIN = PROTO.parent / 'apple-binaries'
@@ -17,9 +18,9 @@ LAUNCHER = 'org.openmac.Launcher'
 
 # revue du 15 décembre 2026 (README)
 DEFAUTS = {**dict.fromkeys(('Books', 'Podcasts', 'VoiceMemos', 'Phone', 'Audio MIDI Setup', 'Screenshot',
-                            'System Information', 'Image Playground'), 'Plante au démarrage pour l’instant'),
-           **dict.fromkeys(('Siri', 'FaceTime', 'Bluetooth File Exchange', 'Time Machine'), 'N’ouvre aucune fenêtre pour l’instant'),
-           **dict.fromkeys(('Apps', 'Mission Control', 'Migration Assistant', 'Boot Camp Assistant'), 'N’a pas de sens en dehors d’un vrai Mac')}
+                            'System Information', 'Image Playground'), T('Plante au démarrage pour l’instant', 'Crashes at startup for now')),
+           **dict.fromkeys(('Siri', 'FaceTime', 'Bluetooth File Exchange', 'Time Machine'), T('N’ouvre aucune fenêtre pour l’instant', 'Doesn’t open any window for now')),
+           **dict.fromkeys(('Apps', 'Mission Control', 'Migration Assistant', 'Boot Camp Assistant'), T('N’a pas de sens en dehors d’un vrai Mac', 'Makes no sense outside a real Mac'))}
 GENRES = {'music': 'AudioVideo;Audio', 'video': 'AudioVideo;Video', 'photography': 'Graphics', 'games': 'Game', 'board-games': 'Game;BoardGame',
           'developer-tools': 'Development', 'education': 'Education', 'productivity': 'Office', 'reference': 'Office;Dictionary',
           'social-networking': 'Network;InstantMessaging', 'news': 'Network;News', 'utilities': 'Utility', 'travel': 'Utility;Maps'}
@@ -94,8 +95,10 @@ class App:
         lance = guillemets(PROTO / 'tools/app.sh')
         self.entree.write_text(f'''[Desktop Entry]
 Type=Application
-Name={ligne(self.nom)} (macOS)
-GenericName=Application macOS
+Name={ligne(nom_affiche(self.chemin, self.info, 'en'))} (macOS)
+Name[fr]={ligne(nom_affiche(self.chemin, self.info, 'fr'))} (macOS)
+GenericName=macOS App
+GenericName[fr]=Application macOS
 Keywords=macOS;Apple;{ligne(self.chemin.stem).replace(";", " ")};
 Exec=env ICONE={icone} {lance} --fichiers {guillemets(self.chemin_mac)} %F
 Icon={icone}
@@ -106,7 +109,8 @@ StartupNotify=false
 {'' if menu else 'NoDisplay=true' + chr(10)}{'MimeType=' + ';'.join(mimes) + ';' + chr(10) if mimes else ''}Actions=arret;
 
 [Desktop Action arret]
-Name=Arrêter macOS
+Name=Stop macOS
+Name[fr]=Arrêter macOS
 Exec={lance} --arret
 ''')
 
@@ -146,9 +150,9 @@ def image_icns(chemin):
     return (mieux or Image.open(chemin)).convert('RGBA')
 
 
-def nom_francais(app, info):
-    for f, lire in ((app / 'Contents/Resources/InfoPlist.loctable', lambda t: t.get('fr', {})),
-                    (app / 'Contents/Resources/fr.lproj/InfoPlist.strings', lambda t: t)):
+def nom_affiche(app, info, langue):
+    for f, lire in ((app / 'Contents/Resources/InfoPlist.loctable', lambda t: t.get(langue, {})),
+                    (app / f'Contents/Resources/{langue}.lproj/InfoPlist.strings', lambda t: t)):
         try:
             t = lire(plistlib.loads(f.read_bytes()))
         except Exception:  # absent, ou .strings au format texte
@@ -161,7 +165,7 @@ def nom_francais(app, info):
 def ouvrir(chemin):
     """App décrite par son Info.plist ; lève une exception si ce n'est pas une application macOS."""
     info = plistlib.loads((chemin / 'Contents/Info.plist').read_bytes())
-    return App(chemin, str(info['CFBundleIdentifier']), str(nom_francais(chemin, info)), info)
+    return App(chemin, str(info['CFBundleIdentifier']), str(nom_affiche(chemin, info, 'fr' if FR else 'en')), info)
 
 
 def lister():
@@ -191,10 +195,13 @@ def installer_launcher():
     svg.write_bytes((PROTO / 'launcher/icone.svg').read_bytes())
     (ENTREES / f'{LAUNCHER}.desktop').write_text(f'''[Desktop Entry]
 Type=Application
-Name=Launcher macOS
-GenericName=Applications macOS
-Comment=Démarrer macOS, lancer et installer ses applications
-Keywords=macOS;Apple;Mac;Open-macOS;
+Name=macOS Launcher
+Name[fr]=Launcher macOS
+GenericName=macOS Apps
+GenericName[fr]=Applications macOS
+Comment=Start macOS, open and install its apps
+Comment[fr]=Démarrer macOS, lancer et installer ses applications
+Keywords=macOS;Apple;Mac;OpenMac;
 Exec={guillemets(PROTO / 'launcher/launcher.py')} %f
 Icon={LAUNCHER}
 StartupWMClass={LAUNCHER}

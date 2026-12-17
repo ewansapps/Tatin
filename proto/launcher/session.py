@@ -2,6 +2,7 @@
 import os, signal, struct, subprocess, time
 from pathlib import Path
 from catalogue import PROTO
+from langue import T
 
 D = Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
 PID, FENETRES = D / 'openmac-fenetres.pid', D / 'openmac-fenetres'
@@ -73,7 +74,7 @@ def _executer(cmd, **env):
     """Lance un outil et attend sa fin ; renvoie un message d'erreur ou None."""
     r = subprocess.run(cmd, cwd=PROTO, env={**os.environ, 'SANS_NOTIF': '1', **env}, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', start_new_session=True)
-    return None if not r.returncode else (r.stderr.strip().splitlines() or ['erreur inconnue'])[-1]
+    return None if not r.returncode else (r.stderr.strip().splitlines() or [T('erreur inconnue', 'unknown error')])[-1]
 
 
 def ouvrir(app, fichiers=()):
@@ -94,7 +95,7 @@ def demarrer_bureau():
     with open(D / 'openmac-bureau.log', 'w') as j:
         r = subprocess.run(['tools/bureau.sh', '-t', '864000'], cwd=PROTO, env={**env, 'GPU': os.environ.get('GPU', '2' if carte_graphique() else '0')}, stdin=subprocess.DEVNULL,
                            stdout=j, stderr=j, start_new_session=True)
-    return None if r.returncode in (0, 130, 143, -signal.SIGTERM) else f'Le bureau macOS s’est arrêté (voir {j.name}).'
+    return None if r.returncode in (0, 130, 143, -signal.SIGTERM) else T(f'Le bureau macOS s’est arrêté (voir {j.name}).', f'The macOS desktop has stopped (see {j.name}).')
 
 
 def arreter():
