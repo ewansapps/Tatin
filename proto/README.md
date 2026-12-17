@@ -983,3 +983,6 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
 - `tools/langue.sh` (`langue_mac`) traduit la langue de Linux pour macOS : `MAC_LANGUES` (langue des messages), `MAC_LOCALE` (région des formats, d'après `LC_TIME`), `MAC_LANG` (programmes Unix). `session.sh` les fixe pour toute la session ; avant, le français était écrit en dur. Sans traduction dans la langue demandée, une application s'affiche en anglais.
 - `tools/clavier.py` pose la disposition de Linux (lue par `tools/fenetres --clavier`) dans `com.apple.HIToolbox.plist`. Sans elle, une installation neuve avait le clavier français d'Apple pour tout le monde. Une disposition choisie dans macOS est respectée ; un changement sous Linux est suivi au démarrage suivant de macOS. Disposition inconnue : américaine.
 - Essayé : anglais avec `us`, allemand avec `de`, français avec `fr`. Les autres dispositions viennent de la table, sans avoir été essayées.
+
+## Nom (17 décembre 2026)
+- Le projet s'appelle maintenant Tatin (avant : Open-macOS, puis OpenMac). Le chargeur, les chemins et les identifiants internes gardent `openmac`.

@@ -17,7 +17,7 @@ D=${XDG_RUNTIME_DIR:-/tmp}; FEN=$D/openmac-fenetres; PID=$D/openmac-fenetres.pid
 export GPU=${GPU:-$carte} FENETRES=1 OPENMAC_ECRAN=/tmp/openmac-ecran
 vivante() { [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
 if [ "$1" = --arret ]; then vivante && kill "$(cat "$PID")"; exit 0; fi
-dire() { if [ -t 2 ] || [ -n "$SANS_NOTIF" ]; then echo "$2" >&2; else notify-send -a OpenMac -i "${ICONE:-computer}" "$1" "$2" 2>/dev/null; echo "$2" >&2; fi; }
+dire() { if [ -t 2 ] || [ -n "$SANS_NOTIF" ]; then echo "$2" >&2; else notify-send -a Tatin -i "${ICONE:-computer}" "$1" "$2" 2>/dev/null; echo "$2" >&2; fi; }
 [ $# -gt 0 ] || { if [ -n "$FR" ]; then sed -n '2,11s/^# \{0,1\}//p' "$0"; else cat <<'AIDE'
 Window mode: opens macOS apps, each of their windows being an ordinary Wayland window.
 Usage: tools/app.sh TextEdit [GarageBand...]
@@ -61,7 +61,7 @@ if ! vivante && [ -z "$bureau" ]; then # bureau macOS complet déjà ouvert : l'
     trap "fin; exit" INT TERM HUP
     tools/fenetres "$3" "$OPENMAC_ECRAN" "${REPOS:-60}" 2>"$2.pont" & f=$!
     wait -n $f $b
-    grep -qs "WindowServer s.est arrêté" "$2" && notify-send -a OpenMac -i computer "$4" "$5" 2>/dev/null
+    grep -qs "WindowServer s.est arrêté" "$2" && notify-send -a Tatin -i computer "$4" "$5" 2>/dev/null
     fin' openmac-fenetres "$PID" "$D/openmac-fenetres.log" "$FEN" "$(T "macOS s’est arrêté" "macOS Has Stopped")" \
     "$(T "Un problème interne a fermé macOS et ses applications. Relance une application pour le redémarrer." "An internal problem closed macOS and its apps. Open an app to start it again.")" </dev/null >/dev/null 2>&1 9>&- &
   i=0

@@ -1,4 +1,6 @@
-# OpenMac
+<p align="center"><img src="images/logo.png" width="180" alt="Logo de Tatin : une tarte aux pommes vue de dessus, avec une part en moins"></p>
+
+# Tatin
 
 [English](README.md) | **Français**
 
@@ -9,7 +11,15 @@
 > **Projet expérimental.** Il a été développé et essayé sur une seule machine, avec une seule version de macOS.
 > Attends-toi à des pannes, et garde une copie des documents que tu ouvres avec.
 
+> [!IMPORTANT]
+> **Développé avec un agent IA.** Presque tout le code, les tests et la documentation de ce dépôt ont été écrits par Claude, le modèle
+> d'IA d'Anthropic, avec Claude Code. Une personne dirige le projet : elle choisit ce qui est fait, l'essaie sur sa machine et décide
+> de ce qui est publié. Le code n'a pas été audité par des experts indépendants : lis-le avant de lui confier quoi que ce soit d'important.
+
 ## Comment ça marche
+
+*Le nom vient de la tarte Tatin, la tarte aux pommes renversée. Le projet s'appelait OpenMac : le chargeur et les fichiers internes
+gardent le nom `openmac`.*
 
 - `openmac` (`proto/loader`) charge les programmes macOS et répond à leurs appels au noyau à la place de XNU : fichiers,
   mémoire, threads, messages Mach, IOKit, réseau… Il fonctionne sans droits administrateur, grâce au *Syscall User
@@ -105,12 +115,15 @@ de côté avant.**
 
 ## Licences et mentions légales
 
-- OpenMac est publié sous [licence MIT](LICENSE), sauf les fichiers suivants, qui gardent la leur.
+- Tatin est publié sous [licence MIT](LICENSE), sauf les fichiers suivants, qui gardent la leur.
 - `proto/loader/ksyn/kern_synch.c` et `synch_internal.h` viennent de libpthread (Apple), modifiés, sous
   [APSL 2.0](LICENCES/APSL-2.0.txt). Les modifications sont décrites en tête du fichier.
 - `proto/tests/banc-fenetres/*.xml` : protocoles Wayland, sous la licence indiquée dans chaque fichier.
 - Formats et numéros : sources ouvertes d'Apple (XNU, dyld, libpthread, IOKitUser, IOGraphics, IOHIDFamily, mDNSResponder), et
   observations publiées par les projets [Darling](https://github.com/darlinghq/darling) et NullMoth.
+- Le logo a été fait avec un générateur d'images par IA.
+- Les captures montrent l'article [Tarte Tatin](https://fr.wikipedia.org/wiki/Tarte_Tatin) de Wikipédia : son texte est sous CC BY-SA 4.0,
+  et ses photos sous les licences indiquées sur leurs pages.
 - macOS est soumis au contrat de licence d'Apple, qui limite notamment les machines sur lesquelles il peut être utilisé. À toi
   de vérifier que ton usage est permis.
 

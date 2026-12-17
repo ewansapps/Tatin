@@ -190,9 +190,12 @@ def actualiser_menu():
 def installer_launcher():
     """Met le Launcher lui-même dans le menu de Linux."""
     ENTREES.mkdir(parents=True, exist_ok=True)
-    svg = ICONES / f'scalable/apps/{LAUNCHER}.svg'
-    svg.parent.mkdir(parents=True, exist_ok=True)
-    svg.write_bytes((PROTO / 'launcher/icone.svg').read_bytes())
+    (ICONES / f'scalable/apps/{LAUNCHER}.svg').unlink(missing_ok=True) # ancienne icône
+    logo = Image.open(PROTO.parent / 'images/logo.png')
+    for t in (*TAILLES, 512):
+        o = ICONES / f'{t}x{t}/apps/{LAUNCHER}.png'
+        o.parent.mkdir(parents=True, exist_ok=True)
+        logo.resize((t, t), Image.LANCZOS).save(o)
     (ENTREES / f'{LAUNCHER}.desktop').write_text(f'''[Desktop Entry]
 Type=Application
 Name=macOS Launcher
@@ -201,7 +204,7 @@ GenericName=macOS Apps
 GenericName[fr]=Applications macOS
 Comment=Start macOS, open and install its apps
 Comment[fr]=Démarrer macOS, lancer et installer ses applications
-Keywords=macOS;Apple;Mac;OpenMac;
+Keywords=macOS;Apple;Mac;Tatin;OpenMac;
 Exec={guillemets(PROTO / 'launcher/launcher.py')} %f
 Icon={LAUNCHER}
 StartupWMClass={LAUNCHER}

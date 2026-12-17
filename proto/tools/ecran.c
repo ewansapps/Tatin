@@ -97,7 +97,7 @@ int main(int argc, char **argv)
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "SDL : %s\n", SDL_GetError()); return 1; }
     SDL_Window *win = NULL;
     SDL_Renderer *ren = NULL;
-    if (!SDL_CreateWindowAndRenderer("Open-macOS — WindowServer", 960, 540, SDL_WINDOW_RESIZABLE, &win, &ren)) {
+    if (!SDL_CreateWindowAndRenderer("Tatin — WindowServer", 960, 540, SDL_WINDOW_RESIZABLE, &win, &ren)) {
         fprintf(stderr, "SDL : %s\n", SDL_GetError());
         return 1;
     }
@@ -154,7 +154,7 @@ int main(int argc, char **argv)
             }
             SDL_UpdateTexture(tex, NULL, m + (h[5] ? h[5] : 64), (int)h[4]);
             char titre[96];
-            snprintf(titre, sizeof titre, "Open-macOS — WindowServer (%ux%u, image %llu)", tw, th,
+            snprintf(titre, sizeof titre, "Tatin — WindowServer (%ux%u, image %llu)", tw, th,
                      (unsigned long long)n);
             SDL_SetWindowTitle(win, titre);
         }

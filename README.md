@@ -1,4 +1,6 @@
-# OpenMac
+<p align="center"><img src="images/logo.png" width="180" alt="Tatin logo: an apple tart seen from above, with one slice missing"></p>
+
+# Tatin
 
 **English** | [Français](README.fr.md)
 
@@ -12,7 +14,15 @@
 > The macOS apps follow your system's language and keyboard layout. The installer and the Launcher are in English or French; the
 > code comments and technical notes are in French.
 
+> [!IMPORTANT]
+> **Built with an AI agent.** Almost all of the code, tests and documentation in this repository were written by Claude, Anthropic's AI
+> model, through Claude Code. A human directs the project: they choose what gets built, try it on their own machine and decide what
+> is published. The code has not been audited by independent experts, so read it before trusting it with anything important.
+
 ## How it works
+
+*The name comes from the tarte Tatin, the French upside-down apple tart. The project used to be called OpenMac: the loader and the
+internal files still use the name `openmac`.*
 
 - `openmac` (`proto/loader`) loads macOS programs and answers their kernel calls in place of XNU: files, memory, threads, Mach
   messages, IOKit, networking… It runs without administrator rights, thanks to Linux's *Syscall User Dispatch* and namespaces.
@@ -104,12 +114,15 @@ safe first.**
 
 ## Licences and legal notices
 
-- OpenMac is released under the [MIT licence](LICENSE), except for the following files, which keep their own.
+- Tatin is released under the [MIT licence](LICENSE), except for the following files, which keep their own.
 - `proto/loader/ksyn/kern_synch.c` and `synch_internal.h` come from Apple's libpthread, modified, under the
   [APSL 2.0](LICENCES/APSL-2.0.txt). The changes are described at the top of the file.
 - `proto/tests/banc-fenetres/*.xml`: Wayland protocols, under the licence stated in each file.
 - Formats and constants: Apple's open source code (XNU, dyld, libpthread, IOKitUser, IOGraphics, IOHIDFamily, mDNSResponder), and
   observations published by the [Darling](https://github.com/darlinghq/darling) and NullMoth projects.
+- The logo was made with an AI image generator.
+- The screenshots show Wikipedia's [Tarte Tatin](https://en.wikipedia.org/wiki/Tarte_Tatin) article: its text is under CC BY-SA 4.0 and
+  its photos under the licences given on their own pages.
 - macOS is covered by Apple's licence agreement, which among other things limits the machines it may be used on. It is up to you
   to check that your use is permitted.
 
