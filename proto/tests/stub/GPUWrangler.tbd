@@ -1,0 +1,14 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/System/Library/PrivateFrameworks/GPUWrangler.framework/Versions/A/GPUWrangler'
+current-version: 1
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _GPUWranglerOpen, _GPUWranglerForEachGPU, _GPUWranglerGPUGetID, _GPUWranglerGPUGetPCIVendorID,
+                   _GPUWranglerGPUGetPCIDeviceID, _GPUWranglerGPUGetAsicSubSystemID, __GPUWranglerGPUGetFlags,
+                   _GPUWranglerGPUGetRegistryEntryID, _GPUWranglerGPUGetFramebufferCount,
+                   _GPUWranglerGPUGetFramebufferRegistryEntryID, _GPUWranglerGPUGetFramebufferAccelIndex,
+                   _GPUWranglerGPUIsDiscrete, _GPUWranglerGPUIsIntegrated, _GPUWranglerGPUIsRemovable, _GPUWranglerGPUGetAttribute,
+                   __GPUWranglerGPUGetKernGPU ]
+...

@@ -1,0 +1,13 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation'
+current-version: 4000
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _kCFRunLoopCommonModes, _CFURLCreateFileReferenceURL, _CFShow, _CFURLEnumeratorGetNextURL, _CFURLEnumeratorCreateForDirectoryURL, _CFURLCreateFromFileSystemRepresentation, _CFRunLoopGetCurrent, _CFArrayGetCount, _CFArrayGetValueAtIndex, _CFStringGetCString, _CFNumberGetValue, _CFDictionaryCreate, _CFNumberCreate, _kCFTypeDictionaryKeyCallBacks, _kCFTypeDictionaryValueCallBacks, _CFGetTypeID, _CFDictionaryGetTypeID, ___CFConstantStringClassReference, _kCFAllocatorDefault, _CFRunLoopGetMain, _CFRunLoopRun, _CFRunLoopRunInMode, _CFRunLoopStop,
+                   _CFRunLoopWakeUp, _CFRunLoopTimerCreate, _CFRunLoopTimerInvalidate, _CFRunLoopAddTimer,
+                   _CFRunLoopSourceCreate, _CFRunLoopSourceSignal, _CFRunLoopAddSource,
+                   _CFMachPortCreate, _CFMachPortGetPort, _CFMachPortCreateRunLoopSource,
+                   _CFAbsoluteTimeGetCurrent, _kCFRunLoopDefaultMode, _CFRelease ]
+...

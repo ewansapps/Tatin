@@ -1,0 +1,12 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit'
+current-version: 275
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _IOServiceMatching, _IOServiceGetMatchingService, _IOServiceGetMatchingServices,
+                   _IOIteratorNext, _IOObjectRelease, _IORegistryEntryGetName, _IOObjectGetClass,
+                   _IOObjectConformsTo, _IORegistryEntryFromPath, _IOServiceOpen, _IOServiceClose,
+                   _kIOMasterPortDefault, _IORegistryEntryCreateCFProperty, _IORegistryGetRootEntry ]
+...

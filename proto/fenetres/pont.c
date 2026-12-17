@@ -1,0 +1,1065 @@
+/*
+ * Mode fenêtres : montre chaque fenêtre d'application macOS comme une fenêtre Wayland ordinaire.
+ *
+ * Les applications (module.c) décrivent et capturent leurs fenêtres dans un dossier partagé ; ici, chacune devient
+ * un xdg_toplevel (ou un xdg_popup : menus, bulles, feuilles). La barre des menus de l'application, découpée dans
+ * l'écran de WindowServer, est posée en haut de la fenêtre. Souris et clavier repartent vers macOS par le tube de
+ * loader/hid.c, en coordonnées de l'écran macOS (invisible).
+ *
+ * Usage : fenetres dossier_partagé fichier_écran [secondes sans application avant de finir]
+ * GARDER=1 : ne pas quitter une application dont la dernière fenêtre est fermée. CTRL=control : Ctrl reste Contrôle
+ * (par défaut Ctrl gauche fait Commande, sauf dans Terminal ; Ctrl droit fait toujours Contrôle).
+ */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <linux/input-event-codes.h>
+#include <wayland-client.h>
+#include "xdg-shell.h"
+#include "cursor-shape-v1.h"
+#include "xdg-decoration-unstable-v1.h"
+#include "partage.h"
+
+#define TUBE "/tmp/openmac-entrees"
+#define BARRE 30          /* hauteur de la barre des menus */
+#define LARGEUR_MAX 3840
+#define MAX_APP 32
+#define MAX_VUE 128
+
+struct app {
+    uint32_t pid;
+    struct partage *p;
+    struct fen f[MAX_FEN];
+    uint32_t n, actif, curseur;
+    uint64_t tour;
+    bool eu_fenetre, mode_barre, a_barre; /* mode_barre : les menus ouverts viennent de la barre */
+    double barre_jusqua;
+    double vide_depuis;
+    uint32_t barre[LARGEUR_MAX * BARRE];
+    uint32_t barre_l;
+    uint64_t barre_seq;
+};
+
+struct tampon { struct wl_buffer *b; uint32_t *px; bool pris; };
+struct vue {
+    struct app *a;
+    uint32_t id, genre;
+    struct fen f;
+    struct vue *parent;
+    struct wl_surface *s;
+    struct xdg_surface *xs;
+    struct xdg_toplevel *tl;
+    struct xdg_popup *pop;
+    struct zxdg_toplevel_decoration_v1 *deco;
+    struct wl_callback *rappel;
+    bool configuree, vivante, a_dessiner, plein;
+    int l, h;                        /* taille des tampons */
+    struct tampon t[3];
+    void *zone; size_t zone_t;
+    uint8_t *px; uint32_t px_gen; size_t px_t; /* images du module */
+    uint64_t seq; uint64_t barre_seq;
+    int px_x, px_y;                  /* popup : décalage demandé */
+    int cfg_l, cfg_h;                /* dernière taille imposée par Wayland */
+    bool cfg_a_envoyer; double cfg_date;
+    int defil;                       /* défilement de la barre des menus */
+    int minl, minh, maxl, maxh;
+    char titre[160];
+};
+
+static struct wl_display *dpy;
+static struct wl_compositor *comp;
+static struct wl_shm *shm;
+static struct xdg_wm_base *wm;
+static struct wl_seat *seat;
+static struct wl_pointer *ptr;
+static struct wl_keyboard *clv;
+static struct wp_cursor_shape_manager_v1 *csm;
+static struct wp_cursor_shape_device_v1 *csd;
+static struct zxdg_decoration_manager_v1 *decos;
+static struct wl_data_device_manager *ddm;
+static struct wl_data_device *dd;
+static struct app *apps[MAX_APP];
+static struct vue *vues[MAX_VUE];
+static const char *dossier;
+static const uint8_t *ecran;
+static size_t ecran_t;
+static uint64_t ecran_vu;
+static int tube = -1;
+static volatile sig_atomic_t finir;
+
+/* pointeur et clavier */
+static struct vue *sous, *focus;
+static double mx, my;
+static uint32_t serie_entree, serie_appui, serie_clavier;
+static int boutons;
+static double agite, agite_barre;    /* derniers changements : application de devant, barre des menus */
+static double sorti = 1; /* le pointeur a quitté nos fenêtres à cet instant (0 : déjà rangé) */
+static struct { struct vue *v; int x, y, w, h; bool actif; } tirage;
+static uint32_t curseur_mis = 999;
+static double acc_x, acc_y, acc_barre;
+static bool appuyee[256];
+static int rep_debit = 25, rep_delai = 600;
+static uint32_t rep_touche; static double rep_prochaine;
+static bool ctrl_cmd = true;
+
+static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
+static bool bavard;
+#define DIRE(...) do { if (bavard) { fprintf(stderr, "%.0f ", ms()); fprintf(stderr, __VA_ARGS__); } } while (0)
+
+/* ---------------- entrées vers macOS ---------------- */
+
+struct rec { uint32_t type; int32_t x, y; uint32_t code; };
+static struct rec attente[256];
+static int n_attente;
+static double attente_fin, attente_min;
+static struct app *attente_app;
+
+static void tuyau(struct rec r) { if (tube >= 0 && write(tube, &r, sizeof r) < 0) { } }
+
+/* Un clic n'est transmis que quand l'application est devant : sinon il irait à une autre fenêtre macOS,
+ * ou au menu d'une autre application. */
+static void vider_attente(bool force)
+{
+    if (!n_attente) return;
+    double t = ms();
+    bool prete = attente_app && attente_app->actif && t > attente_min;
+    if (prete) {
+        prete = false;
+        for (uint32_t i = 0; i < attente_app->n; i++) if (attente_app->f[i].etat & F_CLE) prete = true;
+    }
+    if (!force && !prete && t < attente_fin) return;
+    for (int i = 0; i < n_attente; i++) tuyau(attente[i]);
+    n_attente = 0;
+}
+static void envoyer(uint32_t type, int x, int y, uint32_t code)
+{
+    struct rec r = {type, x, y, code};
+    if (n_attente && n_attente < 256) { attente[n_attente++] = r; return; }
+    tuyau(r);
+}
+static void ordre(struct app *a, uint32_t op, uint32_t id, int x, int y)
+{
+    uint32_t e = a->p->cmd_ecrit;
+    if (op == C_ACTIVER && !a->actif) agite = ms();
+    if (e - __atomic_load_n(&a->p->cmd_lu, __ATOMIC_ACQUIRE) >= MAX_CMD) return;
+    a->p->cmds[e % MAX_CMD] = (struct cmd){op, id, x, y};
+    __atomic_store_n(&a->p->cmd_ecrit, e + 1, __ATOMIC_RELEASE);
+    DIRE("ordre %u fenêtre %u (%d, %d)\n", op, id, x, y);
+}
+
+static int hb(const struct vue *v) { return v->genre == G_FENETRE && !(v->f.etat & F_PLEIN) ? BARRE : 0; }
+static struct vue *racine(struct vue *v) { while (v && v->parent) v = v->parent; return v; }
+static struct vue *vue_de(struct wl_surface *s) { return s ? wl_surface_get_user_data(s) : NULL; }
+
+/* point de la surface -> écran macOS */
+static void vers_mac(const struct vue *v, double x, double y, int *X, int *Y)
+{
+    int b = hb(v);
+    if (b && y < b && !(boutons && tirage.v == v)) { *X = (int)x + v->defil; *Y = (int)(y < 0 ? 0 : y); }
+    else { *X = v->f.x + (int)x; *Y = v->f.y + (int)y - b; }
+}
+static bool sur_barre(const struct vue *v, double y) { return hb(v) && y >= 0 && y < BARRE; }
+
+/* ---------------- images ---------------- */
+
+static void tampon_rendu(void *d, struct wl_buffer *b) { ((struct tampon *)d)->pris = false; }
+static const struct wl_buffer_listener ecoute_tampon = {tampon_rendu};
+
+static void jeter_tampons(struct vue *v)
+{
+    for (int i = 0; i < 3; i++) if (v->t[i].b) { wl_buffer_destroy(v->t[i].b); v->t[i].b = NULL; }
+    if (v->zone) munmap(v->zone, v->zone_t);
+    v->zone = NULL;
+}
+static bool tampons(struct vue *v, int l, int h)
+{
+    if (v->zone && v->l == l && v->h == h) return true;
+    jeter_tampons(v);
+    size_t n = (size_t)l * 4 * (size_t)h;
+    int fd = memfd_create("openmac-fenetre", MFD_CLOEXEC);
+    if (fd < 0 || ftruncate(fd, (off_t)(3 * n))) { if (fd >= 0) close(fd); return false; }
+    v->zone_t = 3 * n;
+    v->zone = mmap(NULL, v->zone_t, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (v->zone == MAP_FAILED) { v->zone = NULL; close(fd); return false; }
+    struct wl_shm_pool *p = wl_shm_create_pool(shm, fd, (int32_t)(3 * n));
+    for (int i = 0; i < 3; i++) {
+        v->t[i].px = (uint32_t *)((uint8_t *)v->zone + (size_t)i * n);
+        v->t[i].b = wl_shm_pool_create_buffer(p, (int32_t)((size_t)i * n), l, h, l * 4, WL_SHM_FORMAT_ARGB8888);
+        v->t[i].pris = false;
+        wl_buffer_add_listener(v->t[i].b, &ecoute_tampon, &v->t[i]);
+    }
+    wl_shm_pool_destroy(p);
+    close(fd);
+    v->l = l; v->h = h;
+    return true;
+}
+
+static bool ouvrir_px(struct vue *v)
+{
+    if (v->px && v->px_gen == v->f.gen) return true;
+    char c[400];
+    snprintf(c, sizeof c, "%s/%u-%u-%u.px", dossier, v->a->pid, v->id, v->f.gen);
+    int fd = open(c, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    size_t n = (size_t)v->f.pas * v->f.ph * 3;
+    struct stat st;
+    void *m = fstat(fd, &st) == 0 && (size_t)st.st_size >= n ? mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+    close(fd);
+    if (m == MAP_FAILED) return false;
+    if (v->px) munmap(v->px, v->px_t);
+    v->px = m; v->px_t = n; v->px_gen = v->f.gen;
+    return true;
+}
+
+static void image_passee(void *d, struct wl_callback *c, uint32_t t)
+{
+    struct vue *v = d;
+    wl_callback_destroy(c);
+    v->rappel = NULL;
+}
+static const struct wl_callback_listener ecoute_image = {image_passee};
+
+static void dessiner(struct vue *v)
+{
+    if (!v->configuree || v->rappel || !v->f.seq) return;
+    int b = hb(v);
+    if (v->seq == v->f.seq && (!b || v->barre_seq == v->a->barre_seq) && !v->a_dessiner) return;
+    if (!ouvrir_px(v) || !tampons(v, (int)v->f.pw, (int)v->f.ph + b)) return;
+    struct tampon *t = NULL;
+    for (int i = 0; i < 3 && !t; i++) if (!v->t[i].pris) t = &v->t[i];
+    if (!t) return;
+    const uint8_t *src = v->px + (size_t)v->f.pas * v->f.ph * v->f.tampon;
+    if (b) {
+        struct app *a = v->a;
+        for (int y = 0; y < b; y++) {
+            uint32_t *o = t->px + y * v->l;
+            for (int x = 0; x < v->l; x++) {
+                uint32_t sx = (uint32_t)(x + v->defil);
+                o[x] = 0xff000000u | (a->a_barre && sx < a->barre_l ? a->barre[(uint32_t)y * LARGEUR_MAX + sx] : 0x00303438u);
+            }
+        }
+        /* coins arrondis du haut : sous la barre, on prolonge sa couleur */
+        for (uint32_t y = 0; y < v->f.ph; y++) {
+            uint32_t *o = t->px + ((int)y + b) * v->l;
+            memcpy(o, src + (size_t)y * v->f.pas, (size_t)v->f.pw * 4);
+            if (y < 30) {
+                const uint32_t *fond = t->px + (b - 1) * v->l;
+                for (int cote = 0; cote < 2; cote++)
+                    for (int k = 0; k < 30 && k < v->l; k++) {
+                        int x = cote ? v->l - 1 - k : k;
+                        uint32_t p = o[x], al = p >> 24;
+                        if (al == 255) break;
+                        uint32_t q = fond[x], r = 0xff000000u;
+                        for (int s = 0; s < 24; s += 8) {
+                            uint32_t c = ((p >> s) & 255) + ((q >> s) & 255) * (255 - al) / 255;
+                            r |= (c > 255 ? 255 : c) << s;
+                        }
+                        o[x] = r;
+                    }
+            }
+        }
+    } else
+        for (uint32_t y = 0; y < v->f.ph; y++) memcpy(t->px + (int)y * v->l, src + (size_t)y * v->f.pas, (size_t)v->f.pw * 4);
+    if (bavard) { static double d0; static int n; n++; double q = ms(); if (q - d0 > 1000) { if (n > 5) DIRE("%d images/s\n", n); n = 0; d0 = q; } }
+    v->seq = v->f.seq; v->barre_seq = v->a->barre_seq; v->a_dessiner = false;
+    v->rappel = wl_surface_frame(v->s);
+    wl_callback_add_listener(v->rappel, &ecoute_image, v);
+    xdg_surface_set_window_geometry(v->xs, 0, 0, v->l, v->h);
+    wl_surface_attach(v->s, t->b, 0, 0);
+    wl_surface_damage_buffer(v->s, 0, 0, v->l, v->h);
+    wl_surface_commit(v->s);
+    t->pris = true;
+}
+
+/* ---------------- fenêtres Wayland ---------------- */
+
+static void surface_configure(void *d, struct xdg_surface *xs, uint32_t serie)
+{
+    struct vue *v = d;
+    xdg_surface_ack_configure(xs, serie);
+    v->configuree = true;
+    v->a_dessiner = true;
+}
+static const struct xdg_surface_listener ecoute_surface = {surface_configure};
+
+static void tl_configure(void *d, struct xdg_toplevel *tl, int32_t l, int32_t h, struct wl_array *etats)
+{
+    struct vue *v = d;
+    if (l <= 0 || h <= BARRE || (l == v->cfg_l && h == v->cfg_h)) return;
+    v->cfg_l = l; v->cfg_h = h;
+    v->cfg_a_envoyer = l != v->f.w || h != v->f.h + hb(v);
+    DIRE("configure fenêtre %u : %dx%d\n", v->id, l, h);
+}
+static void tl_close(void *d, struct xdg_toplevel *tl) { struct vue *v = d; ordre(v->a, C_FERMER, v->id, 0, 0); }
+static void tl_bornes(void *d, struct xdg_toplevel *tl, int32_t l, int32_t h) { }
+static void tl_capacites(void *d, struct xdg_toplevel *tl, struct wl_array *c) { }
+static const struct xdg_toplevel_listener ecoute_tl = {tl_configure, tl_close, tl_bornes, tl_capacites};
+
+static void pop_configure(void *d, struct xdg_popup *p, int32_t x, int32_t y, int32_t l, int32_t h) { }
+static void pop_fini(void *d, struct xdg_popup *p) { }
+static void pop_replace(void *d, struct xdg_popup *p, uint32_t j) { }
+static const struct xdg_popup_listener ecoute_pop = {pop_configure, pop_fini, pop_replace};
+
+static void fermer_vue(struct vue *v)
+{
+    if (!v) return;
+    for (int i = 0; i < MAX_VUE; i++) if (vues[i] && vues[i]->parent == v) fermer_vue(vues[i]);
+    DIRE("fin de la vue %u\n", v->id);
+    if (sous == v) sous = NULL;
+    if (focus == v) focus = NULL;
+    if (tirage.v == v) { tirage.v = NULL; }
+    if (v->rappel) wl_callback_destroy(v->rappel);
+    if (v->deco) zxdg_toplevel_decoration_v1_destroy(v->deco);
+    if (v->pop) xdg_popup_destroy(v->pop);
+    if (v->tl) xdg_toplevel_destroy(v->tl);
+    xdg_surface_destroy(v->xs);
+    wl_surface_destroy(v->s);
+    jeter_tampons(v);
+    if (v->px) munmap(v->px, v->px_t);
+    for (int i = 0; i < MAX_VUE; i++) if (vues[i] == v) vues[i] = NULL;
+    free(v);
+}
+
+static struct vue *trouver(struct app *a, uint32_t id)
+{
+    for (int i = 0; i < MAX_VUE; i++) if (vues[i] && vues[i]->a == a && vues[i]->id == id) return vues[i];
+    return NULL;
+}
+
+/* fenêtre Wayland à laquelle accrocher un popup */
+static struct vue *porteuse(struct app *a, const struct fen *f)
+{
+    uint32_t p = f->parent;
+    for (int tours = 0; p && tours < 8; tours++) {
+        struct vue *v = trouver(a, p);
+        if (v && v->genre == G_FENETRE) return v;
+        uint32_t suite = 0;
+        for (uint32_t i = 0; i < a->n; i++) if (a->f[i].id == p) suite = a->f[i].parent;
+        p = suite;
+    }
+    if (racine(sous) && racine(sous)->a == a) return racine(sous);
+    if (racine(focus) && racine(focus)->a == a) return racine(focus);
+    struct vue *r = NULL;
+    for (int i = 0; i < MAX_VUE; i++)
+        if (vues[i] && vues[i]->a == a && vues[i]->genre == G_FENETRE && (!r || (vues[i]->f.etat & F_CLE))) r = vues[i];
+    return r;
+}
+
+static void place_popup(struct app *a, const struct vue *p, const struct fen *f, int *x, int *y)
+{
+    if ((f->etat & F_MENU) && a->mode_barre) { *x = f->x - p->defil; *y = f->y; } /* menu de la barre */
+    else { *x = f->x - p->f.x; *y = f->y - p->f.y + hb(p); }
+}
+
+static struct vue *creer_vue(struct app *a, const struct fen *f)
+{
+    int place = -1;
+    for (int i = 0; i < MAX_VUE && place < 0; i++) if (!vues[i]) place = i;
+    if (place < 0) return NULL;
+    uint32_t genre = f->genre;
+    struct vue *par = NULL;
+    if (genre == G_POPUP) {
+        par = porteuse(a, f);
+        if (!par || !par->zone) return NULL; /* pas encore affichée */
+    }
+    struct vue *v = calloc(1, sizeof *v);
+    v->a = a; v->id = f->id; v->genre = genre; v->f = *f; v->parent = par;
+    v->s = wl_compositor_create_surface(comp);
+    wl_surface_set_user_data(v->s, v);
+    v->xs = xdg_wm_base_get_xdg_surface(wm, v->s);
+    xdg_surface_add_listener(v->xs, &ecoute_surface, v);
+    if (genre == G_FENETRE) {
+        v->tl = xdg_surface_get_toplevel(v->xs);
+        xdg_toplevel_add_listener(v->tl, &ecoute_tl, v);
+        xdg_toplevel_set_app_id(v->tl, a->p->ident[0] ? a->p->ident : "openmac");
+        if (decos) {
+            v->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(decos, v->tl);
+            zxdg_toplevel_decoration_v1_set_mode(v->deco, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+        }
+        v->minl = -1;
+    } else {
+        struct xdg_positioner *q = xdg_wm_base_create_positioner(wm);
+        place_popup(a, par, f, &v->px_x, &v->px_y);
+        xdg_positioner_set_size(q, f->w, f->h);
+        xdg_positioner_set_anchor_rect(q, 0, 0, 1, 1);
+        xdg_positioner_set_anchor(q, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+        xdg_positioner_set_gravity(q, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+        xdg_positioner_set_offset(q, v->px_x, v->px_y);
+        xdg_positioner_set_constraint_adjustment(q, XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
+        v->pop = xdg_surface_get_popup(v->xs, par->xs, q);
+        xdg_popup_add_listener(v->pop, &ecoute_pop, v);
+        xdg_positioner_destroy(q);
+    }
+    vues[place] = v;
+    DIRE("vue %u genre %u « %s » %d,%d %dx%d parent %u\n", v->id, genre, f->titre, f->x, f->y, f->w, f->h, par ? par->id : 0);
+    return v;
+}
+
+static void maj_toplevel(struct vue *v)
+{
+    const struct fen *f = &v->f;
+    const char *t = f->titre[0] ? f->titre : v->a->p->nom;
+    if (strcmp(t, v->titre)) { snprintf(v->titre, sizeof v->titre, "%s", t); xdg_toplevel_set_title(v->tl, v->titre); }
+    int b = hb(v), ml = f->minw, mh = f->minh ? f->minh + b : 0, Ml = f->maxw, Mh = f->maxh ? f->maxh + b : 0;
+    if (ml != v->minl || mh != v->minh || Ml != v->maxl || Mh != v->maxh) {
+        xdg_toplevel_set_min_size(v->tl, ml, mh);
+        xdg_toplevel_set_max_size(v->tl, Ml, Mh);
+        v->minl = ml; v->minh = mh; v->maxl = Ml; v->maxh = Mh;
+    }
+    bool plein = f->etat & F_PLEIN;
+    if (plein != v->plein) {
+        v->plein = plein;
+        if (plein) xdg_toplevel_set_fullscreen(v->tl, NULL); else xdg_toplevel_unset_fullscreen(v->tl);
+    }
+    if (f->etat & F_REDUITE) xdg_toplevel_set_minimized(v->tl);
+}
+
+/* ---------------- applications ---------------- */
+
+static void oublier_app(int i)
+{
+    struct app *a = apps[i];
+    for (int k = 0; k < MAX_VUE; k++) if (vues[k] && vues[k]->a == a) fermer_vue(vues[k]);
+    if (attente_app == a) { attente_app = NULL; n_attente = 0; }
+    DIRE("application %u finie\n", a->pid);
+    munmap(a->p, sizeof *a->p);
+    /* fichiers laissés par une application tuée */
+    DIR *d = opendir(dossier);
+    struct dirent *e;
+    char pre[32], c[700];
+    snprintf(pre, sizeof pre, "%u", a->pid);
+    while (d && (e = readdir(d)))
+        if (!strncmp(e->d_name, pre, strlen(pre)) && (e->d_name[strlen(pre)] == '-' || e->d_name[strlen(pre)] == '.')) {
+            snprintf(c, sizeof c, "%s/%s", dossier, e->d_name);
+            unlink(c);
+        }
+    if (d) closedir(d);
+    free(a);
+    apps[i] = NULL;
+}
+
+static bool vivant(uint32_t pid)
+{
+    char c[64];
+    snprintf(c, sizeof c, "/proc/%u/task", pid);
+    return access(c, F_OK) == 0;
+}
+
+static int chercher_apps(void)
+{
+    DIR *d = opendir(dossier);
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        char *fin;
+        unsigned long pid = strtoul(e->d_name, &fin, 10);
+        if (!pid || strcmp(fin, ".app")) continue;
+        int libre = -1;
+        bool connu = false;
+        for (int i = 0; i < MAX_APP; i++) { if (!apps[i]) { if (libre < 0) libre = i; } else if (apps[i]->pid == pid) connu = true; }
+        if (connu || libre < 0) continue;
+        char c[700];
+        snprintf(c, sizeof c, "%s/%s", dossier, e->d_name);
+        if (!vivant((uint32_t)pid)) { unlink(c); continue; }
+        int fd = open(c, O_RDWR | O_CLOEXEC);
+        struct stat st;
+        struct partage *p = fd >= 0 && fstat(fd, &st) == 0 && (size_t)st.st_size >= sizeof *p
+            ? mmap(NULL, sizeof *p, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+        if (fd >= 0) close(fd);
+        if (p == MAP_FAILED) continue;
+        if (p->magic != PARTAGE_MAGIC || p->version != PARTAGE_VERSION) { munmap(p, sizeof *p); continue; }
+        struct app *a = calloc(1, sizeof *a);
+        a->pid = (uint32_t)pid; a->p = p; a->tour = (uint64_t)-1;
+        apps[libre] = a;
+        DIRE("application %lu : %s (%s)\n", pid, p->nom, p->ident);
+    }
+    if (d) closedir(d);
+    int n = 0;
+    for (int i = 0; i < MAX_APP; i++) if (apps[i]) { if (!vivant(apps[i]->pid) || apps[i]->p->magic != PARTAGE_MAGIC) oublier_app(i); else n++; }
+    return n;
+}
+
+/* résumé de la partie gauche de la barre des menus affichée par macOS (nom de l'application, menus) */
+static uint64_t empreinte_ecran(void)
+{
+    uint32_t h[6];
+    if (!ecran) return 0;
+    memcpy(h, ecran, sizeof h);
+    if (h[0] != 0x43534d4f || h[2] < 500 || h[2] > LARGEUR_MAX || h[3] < BARRE || (size_t)h[5] + (size_t)h[4] * BARRE > ecran_t) return 0;
+    uint64_t e = 1469598103934665603u;
+    for (uint32_t y = 4; y < BARRE - 4; y++) {
+        const uint32_t *l = (const uint32_t *)(ecran + (h[5] ? h[5] : 64) + (size_t)y * h[4]);
+        for (uint32_t x = 60; x < 500; x++) e = (e ^ (l[x] & 0xffffffu)) * 1099511628211u;
+    }
+    return e;
+}
+
+static bool lire(struct app *a)
+{
+    for (int e = 0; e < 5; e++) {
+        uint64_t t = __atomic_load_n(&a->p->tour, __ATOMIC_ACQUIRE);
+        if (t & 1) { usleep(50); continue; }
+        if (t == a->tour) return false;
+        uint32_t n = a->p->n;
+        if (n > MAX_FEN) return false;
+        struct fen f[MAX_FEN];
+        memcpy(f, a->p->f, sizeof f);
+        uint32_t act = a->p->actif, cur = a->p->curseur;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&a->p->tour, __ATOMIC_ACQUIRE) != t) continue;
+        memcpy(a->f, f, sizeof f);
+        if (act != a->actif) DIRE("%s : devant %u\n", a->p->nom, act);
+        if (act != a->actif) agite = ms();
+        a->n = n; a->actif = act; a->curseur = cur; a->tour = t;
+        for (uint32_t i = 0; i < n; i++) {
+            a->f[i].titre[sizeof a->f[i].titre - 1] = 0;
+            if (a->f[i].tampon > 2 || a->f[i].pas != a->f[i].pw * 4 || a->f[i].pw > 8192 || a->f[i].ph > 8192) a->f[i].seq = 0;
+        }
+        return true;
+    }
+    return false;
+}
+
+static void maj_app(struct app *a)
+{
+    for (int i = 0; i < MAX_VUE; i++) if (vues[i] && vues[i]->a == a) vues[i]->vivante = false;
+    bool menus = false;
+    int nf = 0;
+    for (uint32_t i = 0; i < a->n; i++) if (a->f[i].etat & F_MENU) menus = true;
+    if (!menus && !boutons && ms() > a->barre_jusqua) a->mode_barre = false;
+    for (int passe = G_FENETRE; passe <= G_POPUP; passe++)
+        for (uint32_t i = 0; i < a->n; i++) {
+            struct fen *f = &a->f[i];
+            if ((int)f->genre != passe) continue;
+            if (passe == G_FENETRE) nf++;
+            struct vue *v = trouver(a, f->id);
+            if (v && v->genre != f->genre) { fermer_vue(v); v = NULL; }
+            if (v && v->genre == G_POPUP) {
+                int x, y;
+                place_popup(a, v->parent, f, &x, &y);
+                if (x != v->px_x || y != v->px_y || (int)f->w != v->f.w || f->h != v->f.h) { fermer_vue(v); v = NULL; }
+            }
+            if (!f->seq) { if (v) v->vivante = true; continue; } /* pas encore d'image */
+            if (!v) {
+                if (!(v = creer_vue(a, f))) continue;
+                if (v->tl) maj_toplevel(v);
+                wl_surface_commit(v->s); /* demande la première configuration */
+            }
+            v->vivante = true;
+            v->f = *f;
+            if (v->tl) maj_toplevel(v);
+            /* glisser la barre de titre : la fenêtre macOS bouge -> c'est Wayland qui déplace la sienne */
+            if (tirage.v == v && tirage.actif && v->tl && f->w == tirage.w && f->h == tirage.h && (f->x != tirage.x || f->y != tirage.y)) {
+                DIRE("déplacement confié à Wayland\n");
+                tirage.actif = false;
+                xdg_toplevel_move(v->tl, seat, serie_appui);
+                int X, Y;
+                vers_mac(v, mx, my, &X, &Y); /* relâcher où est le pointeur macOS, sinon la fenêtre bougerait encore */
+                X += tirage.x - f->x; Y += tirage.y - f->y;
+                envoyer(3, X, Y, 0);
+                boutons = 0;
+            }
+        }
+    for (int i = 0; i < MAX_VUE; i++) if (vues[i] && vues[i]->a == a && !vues[i]->vivante) fermer_vue(vues[i]);
+    if (nf) a->eu_fenetre = true;
+    if (nf || !a->eu_fenetre) a->vide_depuis = 0;
+    else if (!a->vide_depuis) a->vide_depuis = ms();
+}
+
+/* Barre des menus : relevée dans l'écran tant que l'application est devant. Au changement d'application, la barre
+ * change avant que la nouvelle ne se dise devant, et une application qui démarre se croit parfois devant à tort :
+ * on n'attribue la barre que si une seule se dit devant et que rien n'a bougé depuis CALME ms. Menu en cours
+ * d'utilisation : aussitôt (surbrillance du titre). */
+#define CALME 900.0
+static void maj_barre(double t)
+{
+    static uint64_t vue_e, vue_n;
+    static struct app *vue_a;
+    struct app *a = NULL;
+    uint64_t e = empreinte_ecran();
+    if (!e) return;
+    if (e != vue_e) { vue_e = e; vue_a = NULL; agite_barre = t; DIRE("barre %08x\n", (unsigned)e); }
+    for (int i = 0; i < MAX_APP; i++) if (apps[i] && apps[i]->actif) { if (a) return; a = apps[i]; }
+    if (!a || (a == vue_a && vue_n == ecran_vu)) return;
+    if (a->mode_barre ? t - agite < CALME : t - agite < CALME || t - agite_barre < CALME) return;
+    uint32_t h[6];
+    memcpy(h, ecran, sizeof h);
+    const uint8_t *px = ecran + (h[5] ? h[5] : 64);
+    bool change = !a->a_barre || a->barre_l != h[2];
+    for (uint32_t y = 0; y < BARRE; y++) {
+        const uint32_t *l = (const uint32_t *)(px + (size_t)y * h[4]);
+        uint32_t *o = a->barre + y * LARGEUR_MAX;
+        for (uint32_t x = 0; x < h[2]; x++) { uint32_t c = l[x] & 0xffffffu; if (o[x] != c) { o[x] = c; change = true; } }
+    }
+    a->barre_l = h[2]; a->a_barre = true;
+    vue_a = a; vue_n = ecran_vu;
+    if (change) { a->barre_seq++; DIRE("%s adopte la barre %08x\n", a->p->nom, (unsigned)e); }
+}
+
+/* ---------------- souris ---------------- */
+
+static void mettre_curseur(void)
+{
+    static const uint32_t t[] = {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER,
+        WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR,
+        WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED};
+    uint32_t c = sous && !sur_barre(sous, my) && sous->a->curseur < sizeof t / sizeof *t ? sous->a->curseur : CUR_FLECHE;
+    if (!sous || !csd || c == curseur_mis) return;
+    curseur_mis = c;
+    wp_cursor_shape_device_v1_set_shape(csd, serie_entree, t[c]);
+}
+
+static void mouvement(void)
+{
+    if (!sous) return;
+    int X, Y;
+    vers_mac(sous, mx, my, &X, &Y);
+    envoyer(1, X, Y, 0);
+    mettre_curseur();
+}
+static void p_entre(void *d, struct wl_pointer *p, uint32_t serie, struct wl_surface *s, wl_fixed_t x, wl_fixed_t y)
+{
+    sous = vue_de(s);
+    serie_entree = serie; curseur_mis = 999;
+    mx = wl_fixed_to_double(x); my = wl_fixed_to_double(y);
+    if (!sous) return;
+    if (sous->genre == G_FENETRE) {
+        bool menus = false;
+        for (uint32_t i = 0; i < sous->a->n; i++) if (sous->a->f[i].genre == G_POPUP) menus = true;
+        if (!menus) ordre(sous->a, C_DEVANT, sous->id, 0, 0);
+    }
+    mouvement();
+}
+static void p_sort(void *d, struct wl_pointer *p, uint32_t serie, struct wl_surface *s) { sous = NULL; sorti = ms(); }
+static void p_bouge(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y)
+{
+    mx = wl_fixed_to_double(x); my = wl_fixed_to_double(y);
+    mouvement();
+}
+static void p_bouton(void *d, struct wl_pointer *p, uint32_t serie, uint32_t t, uint32_t bouton, uint32_t etat)
+{
+    uint32_t b = bouton == BTN_LEFT ? 0 : bouton == BTN_RIGHT ? 1 : 2;
+    if (!sous) return;
+    int X, Y;
+    if (etat) {
+        struct app *a = sous->a;
+        serie_appui = serie;
+        if (sous->genre == G_FENETRE) {
+            a->mode_barre = sur_barre(sous, my);
+            a->barre_jusqua = a->mode_barre ? ms() + 1500 : 0; /* le menu met un instant à s'ouvrir */
+            bool cle = false;
+            for (uint32_t i = 0; i < a->n; i++) if (a->f[i].etat & F_CLE && (a->f[i].id == sous->id || a->f[i].genre == G_POPUP)) cle = true;
+            if (!n_attente && (!a->actif || !cle)) { /* d'abord passer devant */
+                ordre(a, C_ACTIVER, sous->id, 0, 0);
+                attente_app = a; attente_min = ms() + 40; attente_fin = ms() + 600;
+                vers_mac(sous, mx, my, &X, &Y);
+                attente[n_attente++] = (struct rec){1, X, Y, 0};
+            }
+        }
+        vers_mac(sous, mx, my, &X, &Y);
+        if (b == 0 && sous->tl && !sur_barre(sous, my)) {
+            tirage.v = sous; tirage.x = sous->f.x; tirage.y = sous->f.y; tirage.w = sous->f.w; tirage.h = sous->f.h; tirage.actif = true;
+        }
+        boutons |= 1 << b;
+        envoyer(2, X, Y, b);
+    } else {
+        if (!(boutons & (1 << b))) return; /* relâchement déjà envoyé (déplacement confié à Wayland) */
+        vers_mac(sous, mx, my, &X, &Y);
+        boutons &= ~(1 << b);
+        if (b == 0) { tirage.v = NULL; tirage.actif = false; }
+        envoyer(3, X, Y, b);
+    }
+}
+static void p_axe(void *d, struct wl_pointer *p, uint32_t t, uint32_t axe, wl_fixed_t valeur)
+{
+    if (!sous) return;
+    double q = wl_fixed_to_double(valeur) / 15.0;
+    if (sur_barre(sous, my)) { /* barre plus large que la fenêtre : la molette la fait défiler */
+        acc_barre = sous->defil + q * 60;
+        int max = (int)sous->a->barre_l - sous->l;
+        sous->defil = acc_barre < 0 ? 0 : acc_barre > max ? (max > 0 ? max : 0) : (int)acc_barre;
+        sous->a_dessiner = true;
+        return;
+    }
+    if (axe == WL_POINTER_AXIS_VERTICAL_SCROLL) acc_y -= q; else acc_x += q;
+    int x = (int)acc_x, y = (int)acc_y;
+    acc_x -= x; acc_y -= y;
+    if (x || y) envoyer(6, x, y, 0);
+}
+static void p_trame(void *d, struct wl_pointer *p) { }
+static void p_axe_source(void *d, struct wl_pointer *p, uint32_t s) { }
+static void p_axe_fin(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { acc_x = acc_y = 0; }
+static void p_axe_cran(void *d, struct wl_pointer *p, uint32_t a, int32_t n) { }
+static const struct wl_pointer_listener ecoute_ptr = {.enter = p_entre, .leave = p_sort, .motion = p_bouge, .button = p_bouton, .axis = p_axe,
+    .frame = p_trame, .axis_source = p_axe_source, .axis_stop = p_axe_fin, .axis_discrete = p_axe_cran};
+
+/* ---------------- clavier ---------------- */
+
+/* code evdev (position physique) -> touche virtuelle macOS ; 255 = aucune */
+static uint32_t touche_mac(uint32_t k)
+{
+    static uint8_t t[256];
+    static bool pret;
+    if (!pret) {
+        memset(t, 255, sizeof t);
+        static const uint8_t c[][2] = {
+            {KEY_A, 0}, {KEY_S, 1}, {KEY_D, 2}, {KEY_F, 3}, {KEY_H, 4}, {KEY_G, 5}, {KEY_Z, 6}, {KEY_X, 7}, {KEY_C, 8}, {KEY_V, 9}, {KEY_GRAVE, 10},
+            {KEY_B, 11}, {KEY_Q, 12}, {KEY_W, 13}, {KEY_E, 14}, {KEY_R, 15}, {KEY_Y, 16}, {KEY_T, 17}, {KEY_1, 18}, {KEY_2, 19}, {KEY_3, 20},
+            {KEY_4, 21}, {KEY_6, 22}, {KEY_5, 23}, {KEY_EQUAL, 24}, {KEY_9, 25}, {KEY_7, 26}, {KEY_MINUS, 27}, {KEY_8, 28}, {KEY_0, 29},
+            {KEY_RIGHTBRACE, 30}, {KEY_O, 31}, {KEY_U, 32}, {KEY_LEFTBRACE, 33}, {KEY_I, 34}, {KEY_P, 35}, {KEY_ENTER, 36}, {KEY_L, 37}, {KEY_J, 38},
+            {KEY_APOSTROPHE, 39}, {KEY_K, 40}, {KEY_SEMICOLON, 41}, {KEY_BACKSLASH, 42}, {KEY_COMMA, 43}, {KEY_SLASH, 44}, {KEY_N, 45}, {KEY_M, 46},
+            {KEY_DOT, 47}, {KEY_TAB, 48}, {KEY_SPACE, 49}, {KEY_102ND, 50}, {KEY_BACKSPACE, 51}, {KEY_ESC, 53}, {KEY_RIGHTMETA, 54}, {KEY_LEFTMETA, 55},
+            {KEY_LEFTSHIFT, 56}, {KEY_CAPSLOCK, 57}, {KEY_LEFTALT, 58}, {KEY_LEFTCTRL, 59}, {KEY_RIGHTSHIFT, 60}, {KEY_RIGHTALT, 61}, {KEY_RIGHTCTRL, 62},
+            {KEY_KPDOT, 65}, {KEY_KPASTERISK, 67}, {KEY_KPPLUS, 69}, {KEY_KPSLASH, 75}, {KEY_KPENTER, 76}, {KEY_KPMINUS, 78}, {KEY_KPEQUAL, 81},
+            {KEY_KP0, 82}, {KEY_KP1, 83}, {KEY_KP2, 84}, {KEY_KP3, 85}, {KEY_KP4, 86}, {KEY_KP5, 87}, {KEY_KP6, 88}, {KEY_KP7, 89}, {KEY_KP8, 91},
+            {KEY_KP9, 92}, {KEY_F5, 96}, {KEY_F6, 97}, {KEY_F7, 98}, {KEY_F3, 99}, {KEY_F8, 100}, {KEY_F9, 101}, {KEY_F11, 103}, {KEY_F10, 109},
+            {KEY_F12, 111}, {KEY_INSERT, 114}, {KEY_HOME, 115}, {KEY_PAGEUP, 116}, {KEY_DELETE, 117}, {KEY_F4, 118}, {KEY_END, 119}, {KEY_F2, 120},
+            {KEY_PAGEDOWN, 121}, {KEY_F1, 122}, {KEY_LEFT, 123}, {KEY_RIGHT, 124}, {KEY_DOWN, 125}, {KEY_UP, 126}};
+        for (size_t i = 0; i < sizeof c / sizeof *c; i++) t[c[i][0]] = c[i][1];
+        pret = true;
+    }
+    uint32_t m = k < 256 ? t[k] : 255;
+    if (ctrl_cmd && focus && strcmp(focus->a->p->ident, "com.apple.Terminal")) { /* Ctrl+C, Ctrl+V… comme sous Linux */
+        if (m == 59) m = 55; else if (m == 55) m = 59;
+    }
+    return m;
+}
+static void offre_lire(void);
+static void relacher_tout(void)
+{
+    for (uint32_t i = 0; i < 256; i++) if (appuyee[i]) { envoyer(5, 0, 0, i); appuyee[i] = false; }
+    rep_touche = 0;
+}
+static void k_plan(void *d, struct wl_keyboard *k, uint32_t f, int32_t fd, uint32_t n) { close(fd); }
+static void k_entre(void *d, struct wl_keyboard *k, uint32_t serie, struct wl_surface *s, struct wl_array *t)
+{
+    focus = vue_de(s);
+    serie_clavier = serie;
+    if (focus) { ordre(focus->a, C_ACTIVER, racine(focus)->id, 0, 0); offre_lire(); }
+}
+static void k_sort(void *d, struct wl_keyboard *k, uint32_t serie, struct wl_surface *s) { relacher_tout(); focus = NULL; }
+static void k_touche(void *d, struct wl_keyboard *k, uint32_t serie, uint32_t t, uint32_t code, uint32_t etat)
+{
+    uint32_t m = touche_mac(code);
+    serie_clavier = serie;
+    if (m == 255) return;
+    if (etat) {
+        appuyee[m] = true;
+        envoyer(4, 0, 0, m);
+        if ((m < 54 || m > 63) && rep_debit > 0) { rep_touche = code + 1; rep_prochaine = ms() + rep_delai; }
+    } else {
+        if (rep_touche == code + 1) rep_touche = 0;
+        if (!appuyee[m]) return;
+        appuyee[m] = false;
+        envoyer(5, 0, 0, m);
+    }
+}
+static void k_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t a, uint32_t b, uint32_t c, uint32_t g) { }
+static void k_rep(void *d, struct wl_keyboard *k, int32_t debit, int32_t delai) { rep_debit = debit; rep_delai = delai; }
+static const struct wl_keyboard_listener ecoute_clv = {k_plan, k_entre, k_sort, k_touche, k_mods, k_rep};
+
+static void s_capacites(void *d, struct wl_seat *s, uint32_t c)
+{
+    if ((c & WL_SEAT_CAPABILITY_POINTER) && !ptr) {
+        ptr = wl_seat_get_pointer(s);
+        wl_pointer_add_listener(ptr, &ecoute_ptr, NULL);
+        if (csm) csd = wp_cursor_shape_manager_v1_get_pointer(csm, ptr);
+    }
+    if ((c & WL_SEAT_CAPABILITY_KEYBOARD) && !clv) { clv = wl_seat_get_keyboard(s); wl_keyboard_add_listener(clv, &ecoute_clv, NULL); }
+}
+static void s_nom(void *d, struct wl_seat *s, const char *n) { }
+static const struct wl_seat_listener ecoute_seat = {s_capacites, s_nom};
+
+/* ---------------- presse-papiers ---------------- */
+
+#define N_TYPES 4
+static const char *const noms_mime[N_TYPES][4] = {
+    {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"}, {"text/html"}, {"text/rtf", "application/rtf"}, {"image/png"}};
+struct offre { struct wl_data_offer *o; int rang[N_TYPES]; }; /* rang du meilleur nom proposé, -1 : absent */
+struct lecture { int fd; char *d; size_t n, cap; };
+static struct lecture lect[N_TYPES];
+static bool lect_cours; static double lect_fin;
+static struct app *lect_app;
+static uint64_t presse_linux;              /* résumé du dernier contenu donné à macOS */
+static uint32_t presse_mac, presse_num;    /* dernier contenu reçu de macOS ; numéro d'envoi */
+static struct wl_data_source *ma_source;
+static struct { char *d; size_t n; } copie[N_TYPES];
+
+static void o_type(void *d, struct wl_data_offer *o, const char *m)
+{
+    struct offre *f = d;
+    for (int i = 0; i < N_TYPES; i++) for (int k = 0; k < 4 && noms_mime[i][k]; k++)
+        if (!strcmp(m, noms_mime[i][k]) && (f->rang[i] < 0 || k < f->rang[i])) f->rang[i] = k;
+}
+static void o_actions(void *d, struct wl_data_offer *o, uint32_t a) { }
+static void o_action(void *d, struct wl_data_offer *o, uint32_t a) { }
+static const struct wl_data_offer_listener ecoute_offre = {o_type, o_actions, o_action};
+
+static void d_offre(void *d, struct wl_data_device *x, struct wl_data_offer *o)
+{
+    struct offre *f = calloc(1, sizeof *f);
+    f->o = o;
+    for (int i = 0; i < N_TYPES; i++) f->rang[i] = -1;
+    wl_data_offer_add_listener(o, &ecoute_offre, f);
+}
+static void offre_finie(struct wl_data_offer *o) { if (o) { free(wl_data_offer_get_user_data(o)); wl_data_offer_destroy(o); } }
+static struct wl_data_offer *glisse;
+static void d_entre(void *d, struct wl_data_device *x, uint32_t s, struct wl_surface *f, wl_fixed_t a, wl_fixed_t b, struct wl_data_offer *o) { offre_finie(glisse); glisse = o; }
+static void d_sort(void *d, struct wl_data_device *x) { offre_finie(glisse); glisse = NULL; }
+static void d_bouge(void *d, struct wl_data_device *x, uint32_t t, wl_fixed_t a, wl_fixed_t b) { }
+static void d_pose(void *d, struct wl_data_device *x) { }
+
+static void lectures_abandonner(void)
+{
+    for (int i = 0; i < N_TYPES; i++) { if (lect[i].fd > 0) close(lect[i].fd); free(lect[i].d); memset(&lect[i], 0, sizeof lect[i]); }
+    lect_cours = false;
+}
+static struct wl_data_offer *offre;
+static void offre_lire(void)
+{
+    if (!offre || ma_source || !focus) return;
+    struct offre *f = wl_data_offer_get_user_data(offre);
+    lectures_abandonner();
+    for (int i = 0; i < N_TYPES; i++) {
+        int p[2];
+        if (f->rang[i] < 0 || pipe2(p, O_CLOEXEC)) continue;
+        wl_data_offer_receive(offre, noms_mime[i][f->rang[i]], p[1]);
+        close(p[1]);
+        fcntl(p[0], F_SETFL, O_NONBLOCK);
+        lect[i].fd = p[0];
+        lect_cours = true;
+    }
+    lect_app = focus->a; lect_fin = ms() + 5000;
+}
+/* le presse-papiers de Linux : annoncé juste avant que nous recevions le clavier, ou quand il change ensuite */
+static void d_selection(void *d, struct wl_data_device *x, struct wl_data_offer *o) { offre_finie(offre); offre = o; offre_lire(); }
+static const struct wl_data_device_listener ecoute_dd = {d_offre, d_entre, d_sort, d_bouge, d_pose, d_selection};
+
+static bool ecrire_fichier(const char *nom, const char *d, size_t n)
+{
+    int fd = open(nom, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    while (n) { ssize_t k = write(fd, d, n); if (k <= 0) break; d += k; n -= (size_t)k; }
+    close(fd);
+    return !n;
+}
+static void lectures_avancer(double t)
+{
+    if (!lect_cours) return;
+    bool attend = false;
+    for (int i = 0; i < N_TYPES; i++) {
+        struct lecture *l = &lect[i];
+        while (l->fd > 0) {
+            if (l->cap - l->n < 65536) { l->cap = l->cap ? l->cap * 2 : 131072; l->d = realloc(l->d, l->cap); }
+            ssize_t k = read(l->fd, l->d + l->n, l->cap - l->n);
+            if (k > 0) { l->n += (size_t)k; if (l->n <= PRESSE_MAX) continue; l->n = 0; }
+            else if (k < 0 && errno == EAGAIN) { attend = true; break; }
+            close(l->fd); l->fd = 0;
+        }
+    }
+    if (attend && t < lect_fin) return;
+    uint64_t e = 1469598103934665603u;
+    bool rien = true;
+    for (int i = 0; i < N_TYPES; i++) {
+        if (lect[i].fd > 0) lect[i].n = 0; /* incomplet */
+        if (lect[i].n) rien = false;
+        e = (e ^ lect[i].n) * 1099511628211u;
+        for (size_t k = 0; k < lect[i].n; k++) e = (e ^ (uint8_t)lect[i].d[k]) * 1099511628211u;
+    }
+    bool la = false;
+    for (int i = 0; i < MAX_APP; i++) if (apps[i] && apps[i] == lect_app) la = true;
+    if (!rien && la && e != presse_linux) {
+        presse_linux = e;
+        presse_num++;
+        for (int i = 0; i < N_TYPES; i++) if (lect[i].n) {
+            char c[700];
+            snprintf(c, sizeof c, "%s/linux-%u.%c", dossier, presse_num, PRESSE_LETTRES[i]);
+            if (i == 1 && !memmem(lect[i].d, lect[i].n, "charset", 7)) { /* sans cela macOS lit le HTML en latin-1 */
+                static const char m[] = "<meta charset=\"utf-8\">";
+                char *q = malloc(lect[i].n + sizeof m);
+                memcpy(q, m, sizeof m - 1); memcpy(q + sizeof m - 1, lect[i].d, lect[i].n);
+                free(lect[i].d); lect[i].d = q; lect[i].n += sizeof m - 1;
+            }
+            ecrire_fichier(c, lect[i].d, lect[i].n);
+        }
+        ordre(lect_app, C_PRESSE, 0, (int)presse_num, 0);
+        DIRE("presse-papiers Linux -> macOS : texte %zu, html %zu, rtf %zu, png %zu\n", lect[0].n, lect[1].n, lect[2].n, lect[3].n);
+    }
+    lectures_abandonner();
+}
+
+static void src_cible(void *d, struct wl_data_source *s, const char *m) { }
+static void src_envoyer(void *d, struct wl_data_source *s, const char *m, int32_t fd)
+{
+    for (int i = 0; i < N_TYPES; i++) for (int k = 0; k < 4 && noms_mime[i][k]; k++)
+        if (!strcmp(m, noms_mime[i][k]) && copie[i].n) {
+            if (fork() == 0) { /* le lecteur peut être lent : ne pas bloquer les fenêtres */
+                const char *q = copie[i].d; size_t n = copie[i].n;
+                while (n) { ssize_t w = write(fd, q, n); if (w <= 0) break; q += w; n -= (size_t)w; }
+                _exit(0);
+            }
+            close(fd);
+            return;
+        }
+    close(fd);
+}
+static void src_annulee(void *d, struct wl_data_source *s) { if (s == ma_source) ma_source = NULL; wl_data_source_destroy(s); }
+static void src_rien(void *d, struct wl_data_source *s) { }
+static void src_action(void *d, struct wl_data_source *s, uint32_t a) { }
+static const struct wl_data_source_listener ecoute_src = {src_cible, src_envoyer, src_annulee, src_rien, src_rien, src_action};
+
+static void presse_de_mac(struct app *a)
+{
+    uint32_t n = __atomic_load_n(&a->p->presse, __ATOMIC_ACQUIRE);
+    if (!n || n <= presse_mac) return;
+    presse_mac = n;
+    bool rien = true;
+    for (int i = 0; i < N_TYPES; i++) {
+        char c[700];
+        free(copie[i].d); copie[i].d = NULL; copie[i].n = 0;
+        snprintf(c, sizeof c, "%s/mac-%u.%c", dossier, n, PRESSE_LETTRES[i]);
+        int fd = open(c, O_RDONLY | O_CLOEXEC);
+        struct stat st;
+        if (fd < 0) continue;
+        unlink(c);
+        if (fstat(fd, &st) == 0 && st.st_size > 0 && st.st_size <= (off_t)PRESSE_MAX && (copie[i].d = malloc((size_t)st.st_size))) {
+            ssize_t k = read(fd, copie[i].d, (size_t)st.st_size);
+            if (k > 0) { copie[i].n = (size_t)k; rien = false; }
+        }
+        close(fd);
+    }
+    if (rien || !dd) return;
+    presse_linux = 0;
+    struct wl_data_source *s = wl_data_device_manager_create_data_source(ddm);
+    wl_data_source_add_listener(s, &ecoute_src, NULL);
+    for (int i = 0; i < N_TYPES; i++) for (int k = 0; copie[i].n && k < 4 && noms_mime[i][k]; k++) wl_data_source_offer(s, noms_mime[i][k]);
+    wl_data_device_set_selection(dd, s, serie_clavier > serie_appui ? serie_clavier : serie_appui);
+    ma_source = s; /* l'ancienne reçoit « annulée » */
+    DIRE("presse-papiers macOS -> Linux : texte %zu, html %zu, rtf %zu, png %zu\n", copie[0].n, copie[1].n, copie[2].n, copie[3].n);
+}
+
+static void ping(void *d, struct xdg_wm_base *w, uint32_t s) { xdg_wm_base_pong(w, s); }
+static const struct xdg_wm_base_listener ecoute_wm = {ping};
+static uint32_t mini(uint32_t a, uint32_t b) { return a < b ? a : b; }
+static void objet(void *d, struct wl_registry *r, uint32_t nom, const char *i, uint32_t v)
+{
+    if (!strcmp(i, "wl_compositor")) comp = wl_registry_bind(r, nom, &wl_compositor_interface, mini(v, 4));
+    else if (!strcmp(i, "wl_shm")) shm = wl_registry_bind(r, nom, &wl_shm_interface, 1);
+    else if (!strcmp(i, "xdg_wm_base")) { wm = wl_registry_bind(r, nom, &xdg_wm_base_interface, mini(v, 3)); xdg_wm_base_add_listener(wm, &ecoute_wm, NULL); }
+    else if (!strcmp(i, "wl_data_device_manager")) ddm = wl_registry_bind(r, nom, &wl_data_device_manager_interface, mini(v, 3));
+    else if (!strcmp(i, "wl_seat") && !seat) seat = wl_registry_bind(r, nom, &wl_seat_interface, mini(v, 5));
+    else if (!strcmp(i, "wp_cursor_shape_manager_v1")) csm = wl_registry_bind(r, nom, &wp_cursor_shape_manager_v1_interface, 1);
+    else if (!strcmp(i, "zxdg_decoration_manager_v1")) decos = wl_registry_bind(r, nom, &zxdg_decoration_manager_v1_interface, 1);
+}
+static void objet_fini(void *d, struct wl_registry *r, uint32_t nom) { }
+static const struct wl_registry_listener ecoute_reg = {objet, objet_fini};
+
+static void arret(int s) { finir = 1; }
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) { fprintf(stderr, "usage : %s dossier écran [secondes]\n", argv[0]); return 2; }
+    dossier = argv[1];
+    double delai = argc > 3 ? atof(argv[3]) * 1e3 : 0;
+    bavard = getenv("BAVARD") != NULL;
+    bool garder = getenv("GARDER") != NULL;
+    if (getenv("CTRL") && !strcmp(getenv("CTRL"), "control")) ctrl_cmd = false;
+    signal(SIGINT, arret); signal(SIGTERM, arret); signal(SIGPIPE, SIG_IGN);
+    if (!(dpy = wl_display_connect(NULL))) { fprintf(stderr, "fenetres : pas de session Wayland\n"); return 1; }
+    struct wl_registry *reg = wl_display_get_registry(dpy);
+    wl_registry_add_listener(reg, &ecoute_reg, NULL);
+    wl_display_roundtrip(dpy);
+    if (!comp || !shm || !wm || !seat) { fprintf(stderr, "fenetres : compositeur Wayland incomplet\n"); return 1; }
+    wl_seat_add_listener(seat, &ecoute_seat, NULL);
+    if (ddm) { dd = wl_data_device_manager_get_data_device(ddm, seat); wl_data_device_add_listener(dd, &ecoute_dd, NULL); }
+    signal(SIGCHLD, SIG_IGN);
+    wl_display_roundtrip(dpy);
+    if (mkfifo(TUBE, 0600) && errno != EEXIST) perror(TUBE);
+    tube = open(TUBE, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+
+    double scan = 0, sans_app = 0;
+    bool eu_app = false;
+    double barre_t = 0;
+    while (!finir) {
+        double t = ms();
+        if (t - scan > 100) {
+            scan = t;
+            int n = chercher_apps();
+            if (n) { eu_app = true; sans_app = 0; } else if (!sans_app) sans_app = t;
+            if (!n && eu_app && delai > 0 && t - sans_app > delai) break;
+            if (!ecran) {
+                int fd = open(argv[2], O_RDONLY | O_CLOEXEC);
+                struct stat st;
+                if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 4096) {
+                    ecran_t = (size_t)st.st_size;
+                    void *m = mmap(NULL, ecran_t, PROT_READ, MAP_SHARED, fd, 0);
+                    if (m != MAP_FAILED) ecran = m;
+                }
+                if (fd >= 0) close(fd);
+            }
+        }
+        if (ecran) {
+            uint64_t n = __atomic_load_n((const uint64_t *)(ecran + 24), __ATOMIC_ACQUIRE);
+            uint32_t h[6];
+            memcpy(h, ecran, sizeof h);
+            if (n != ecran_vu && h[0] == 0x43534d4f && h[2] && h[2] <= LARGEUR_MAX && h[3] >= BARRE && (size_t)h[5] + (size_t)h[4] * BARRE <= ecran_t) {
+                ecran_vu = n;
+                for (int i = 0; i < MAX_APP; i++) if (apps[i]) __atomic_add_fetch(&apps[i]->p->demande, 1, __ATOMIC_RELEASE);
+            }
+            if (n == ecran_vu && t - barre_t > 15) { barre_t = t; maj_barre(t); }
+        }
+        for (int i = 0; i < MAX_APP; i++) if (apps[i]) {
+            if (lire(apps[i])) maj_app(apps[i]);
+            presse_de_mac(apps[i]);
+            if (!garder && apps[i]->vide_depuis && t - apps[i]->vide_depuis > 2500) { /* dernière fenêtre fermée : comme sous Linux, on quitte */
+                ordre(apps[i], C_QUITTER, 0, 0, 0);
+                apps[i]->vide_depuis = t + 5000;
+            }
+        }
+        for (int i = 0; i < MAX_VUE; i++) if (vues[i]) {
+            struct vue *v = vues[i];
+            if (v->cfg_a_envoyer && t - v->cfg_date > 40) {
+                v->cfg_a_envoyer = false; v->cfg_date = t;
+                ordre(v->a, C_TAILLE, v->id, v->cfg_l, v->cfg_h - hb(v));
+            }
+            dessiner(v);
+        }
+        if (sorti > 0 && !sous && !boutons && ecran_vu && t - sorti > 200) { /* ranger le pointeur macOS hors de la barre des menus (il y serait photographié) */
+            uint32_t e[2];
+            memcpy(e, ecran + 8, 8);
+            envoyer(1, (int)e[0] - 1, (int)e[1] / 2, 0);
+            sorti = 0;
+        }
+        lectures_avancer(t);
+        vider_attente(false);
+        mettre_curseur();
+        if (rep_touche && t >= rep_prochaine && focus) {
+            uint32_t m = touche_mac(rep_touche - 1);
+            if (m != 255) envoyer(4, 0, 0, m);
+            rep_prochaine = t + 1000.0 / rep_debit;
+        }
+        while (wl_display_prepare_read(dpy)) wl_display_dispatch_pending(dpy);
+        wl_display_flush(dpy);
+        struct pollfd pf = {wl_display_get_fd(dpy), POLLIN, 0};
+        int actifs = 0;
+        for (int i = 0; i < MAX_APP; i++) if (apps[i]) actifs++;
+        if (poll(&pf, 1, actifs ? 3 : 50) > 0) wl_display_read_events(dpy); else wl_display_cancel_read(dpy);
+        if (wl_display_dispatch_pending(dpy) < 0 || wl_display_get_error(dpy)) {
+            fprintf(stderr, "fenetres : connexion Wayland perdue (%s)\n", strerror(wl_display_get_error(dpy)));
+            return 1;
+        }
+    }
+    relacher_tout();
+    wl_display_flush(dpy);
+    return 0;
+}

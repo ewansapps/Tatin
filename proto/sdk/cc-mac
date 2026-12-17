@@ -1,0 +1,7 @@
+#!/bin/bash
+# Compile un programme macOS x86_64 depuis Linux (clang + lld) avec nos déclarations minimales. Les fonctions sont
+# cherchées au lancement dans les vraies bibliothèques (-undefined dynamic_lookup) ; celles à lier sont les .tbd.
+# Usage : cc-mac [options de clang] -o SORTIE source.c ../tests/stub/libSystem.tbd …
+S=$(dirname "$(realpath "$0")")
+exec clang -w -Werror=implicit-function-declaration -fblocks -fno-stack-protector -target x86_64-apple-macos11.0 -isysroot "$S" \
+  -fuse-ld=lld -nostdlib -Wl,-undefined,dynamic_lookup "$@"

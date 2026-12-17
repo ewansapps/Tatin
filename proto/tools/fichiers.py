@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Chemins macOS de fichiers de Linux, séparés par des octets nuls (pour tools/app.sh --fichiers).
+
+Le dossier personnel de Linux est visible dans macOS sous /Users/mac/Linux, sans ses éléments cachés. Un fichier placé
+ailleurs (NAS, clé USB, archive, dossier caché) est copié dans les Téléchargements de macOS ; les messages pour
+l'utilisateur vont sur la sortie d'erreur, un par ligne."""
+import os, shutil, sys
+from pathlib import Path
+
+MAISON = Path(os.environ.get('OPENMAC_DOSSIER_MAISON') or Path(__file__).resolve().parents[2] / 'apple-binaries/donnees/maison')
+MAX = 2 << 30
+
+
+def dire(t):
+    print(t.replace('\n', ' '), file=sys.stderr)
+
+
+def visible(f, linux):
+    """Chemin macOS si le fichier est visible de macOS, sinon None."""
+    if f.is_relative_to(MAISON):
+        return f'/Users/mac/{f.relative_to(MAISON)}'
+    if linux and f.is_relative_to(linux) and f != linux and not f.relative_to(linux).parts[0].startswith('.'):
+        return f'/Users/mac/Linux/{f.relative_to(linux)}'
+
+
+def copier(f):
+    d = MAISON / 'Downloads'
+    d.mkdir(parents=True, exist_ok=True)
+    s, n = f.stat(), 1
+    c = d / f.name
+    while c.exists():
+        t = c.stat()
+        if t.st_size == s.st_size and int(t.st_mtime) == int(s.st_mtime):
+            return c  # déjà copié, pas modifié depuis
+        n += 1
+        c = d / f'{f.stem} ({n}){f.suffix}'
+    if s.st_size > min(MAX, shutil.disk_usage(d).free - (1 << 30)):
+        raise OSError('il est trop gros pour être copié')
+    shutil.copy2(f, c)
+    return c
+
+
+def main(args):
+    try:
+        linux = Path(Path('/tmp/openmac-session/linux').read_text()).resolve()
+    except OSError:
+        linux = None
+    for a in args:
+        try:
+            f = Path(a).resolve(strict=True)
+            m = visible(f, linux)
+            if not m:
+                if f.is_dir():
+                    raise OSError('ce dossier n’est pas visible depuis macOS')
+                m = visible(copier(f), linux)
+                dire(f'« {f.name} » est en dehors de ton dossier personnel : une copie est ouverte, dans les Téléchargements de macOS. L’original ne sera pas modifié.')
+            sys.stdout.buffer.write(os.fsencode(m) + b'\0')
+        except FileNotFoundError:
+            dire(f'« {Path(a).name} » est introuvable.')
+        except OSError as e:
+            dire(f'« {Path(a).name} » ne peut pas s’ouvrir dans macOS : {e.strerror or e}')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

@@ -1,0 +1,26 @@
+# Fichiers d'Apple, pilote NullMoth et données personnelles (documents, mots de passe) : NE JAMAIS PUBLIER
+apple-binaries/
+*.dmg
+*.ipsw
+*.pkg
+*.kext/
+*.keychain-db
+*.cle
+*.plist.bak
+dyld_shared_cache*
+# dépôts d'autres projets, gardés à côté pour consultation
+darling/
+ref/
+# captures d'écran et notes de travail (interface et tables d'Apple)
+proto/captures/
+proto/notes/
+# fichiers produits par la compilation et par Python
+*.o
+*.n
+__pycache__/
+proto/loader/openmac
+proto/tools/ecran
+proto/tools/fenetres
+proto/tools/son
+*.log
+.essai/

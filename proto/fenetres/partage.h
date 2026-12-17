@@ -1,0 +1,43 @@
+/* Mémoire partagée entre une application macOS (module.c) et le pont Wayland (pont.c).
+ * Un fichier « <pid>.app » par application, un fichier « <pid>-<fenêtre>-<génération>.px » par taille d'image
+ * (trois images BGRA prémultipliées de pas*h octets, utilisées à tour de rôle). */
+#ifndef PARTAGE_H
+#define PARTAGE_H
+#include <stdint.h>
+#define PARTAGE_MAGIC 0x4e45464fu /* « OFEN » */
+#define PARTAGE_VERSION 2u
+#define MAX_FEN 48
+#define MAX_CMD 64
+
+enum { G_FENETRE = 1, G_POPUP = 2 };
+enum { F_CLE = 1, F_REDIM = 2, F_REDUITE = 4, F_PLEIN = 8, F_MENU = 16 };
+enum { CUR_FLECHE, CUR_TEXTE, CUR_MAIN, CUR_EO, CUR_NS, CUR_CROIX, CUR_PRISE, CUR_TIENT, CUR_INTERDIT };
+enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE };
+/* Presse-papiers, une lettre par type : texte, html, rtf, png. « linux-<n>.<lettre> » : de Linux vers macOS (C_PRESSE,
+ * a = n) ; « mac-<n>.<lettre> » : de macOS vers Linux (n = champ presse). Le lecteur efface le fichier. */
+#define PRESSE_LETTRES "thrp"
+#define PRESSE_MAX (64u << 20)
+
+struct fen {
+    uint32_t id, genre, parent, etat;
+    int32_t x, y, w, h;                 /* points macOS, origine en haut à gauche */
+    int32_t minw, minh, maxw, maxh;     /* 0 : pas de limite */
+    uint32_t gen, pw, ph, pas;          /* image : génération du fichier, taille, octets par ligne */
+    uint32_t tampon;                    /* image courante (0 à 2) */
+    uint32_t reserve;
+    uint64_t seq;                       /* augmente à chaque nouvelle image (0 : aucune) */
+    char titre[160];
+};
+struct cmd { uint32_t op, id; int32_t a, b; };
+struct partage {
+    uint32_t magic, version, pid, n;
+    uint64_t tour;                      /* verrou de séquence : impair pendant l'écriture de f[] */
+    uint32_t actif, curseur;
+    uint32_t demande;                   /* Linux : « l'écran a changé, recapture » */
+    uint32_t cmd_ecrit, cmd_lu;
+    uint32_t presse;                    /* numéro (changeCount) du contenu copié dans macOS, prêt à lire */
+    char nom[64], ident[128];
+    struct cmd cmds[MAX_CMD];
+    struct fen f[MAX_FEN];
+};
+#endif

@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/usr/lib/libobjc.A.dylib'
+current-version: 228
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _objc_msgSend_stret, _objc_allocateClassPair, _class_addMethod, _objc_registerClassPair, _objc_getClass, _sel_registerName, _objc_msgSend, _object_getClassName ]
+...

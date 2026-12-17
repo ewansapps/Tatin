@@ -1,0 +1,16 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface'
+current-version: 1
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _IOSurfaceGetPropertyMaximum, _IOSurfaceGetPropertyAlignment, _kIOSurfaceWidth, _kIOSurfaceHeight,
+                   _kIOSurfaceBytesPerRow, _kIOSurfaceBytesPerElement, _kIOSurfaceElementWidth,
+                   _kIOSurfaceElementHeight, _kIOSurfaceOffset, _kIOSurfacePlaneOffset, _kIOSurfaceAllocSize,
+                   _IOSurfaceCreate, _IOSurfaceGetID, _IOSurfaceLock, _IOSurfaceUnlock, _IOSurfaceGetBaseAddress,
+                   _IOSurfaceGetBytesPerRow, _IOSurfaceLookup, _kIOSurfacePixelFormat,
+                   _IOSurfaceGetWidth, _IOSurfaceGetHeight, _IOSurfaceGetAllocSize, _IOSurfaceGetBytesPerElement,
+                   _IOSurfaceGetPixelFormat, _IOSurfaceGetSeed, _IOSurfaceGetElementWidth, _IOSurfaceGetElementHeight,
+                   _IOSurfaceGetPlaneCount ]
+...

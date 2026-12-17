@@ -1,0 +1,11 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos ]
+install-name:    '/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics'
+current-version: 1
+exports:
+  - targets:     [ x86_64-macos ]
+    symbols:     [ _CGEventCreateMouseEvent, _CGEventCreateKeyboardEvent, _CGEventPost,
+                   _CGEventSetIntegerValueField, _CGEventCreateScrollWheelEvent2, _CGEventSetFlags,
+                   _CGEventSourceCreate, _CGWarpMouseCursorPosition, _CGEventSetType ]
+...

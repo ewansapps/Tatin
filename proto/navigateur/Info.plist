@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>CFBundleName</key><string>Navigateur</string>
+	<key>CFBundleDisplayName</key><string>Navigateur</string>
+	<key>CFBundleExecutable</key><string>Navigateur</string>
+	<key>CFBundleIdentifier</key><string>org.openmac.navigateur</string>
+	<key>CFBundleIconFile</key><string>Navigateur</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleDevelopmentRegion</key><string>fr</string>
+	<key>LSMinimumSystemVersion</key><string>11.0</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Site web</string><key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array></dict></array>
+	<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Page web</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSItemContentTypes</key><array><string>public.html</string></array></dict></array>
+</dict></plist>
