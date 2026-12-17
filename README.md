@@ -4,6 +4,8 @@
 
 **Run real macOS apps on Linux, each in its own Wayland window, without a virtual machine.**
 
+![A Linux desktop with Navigateur (the project's WebKit browser), TextEdit and Calculator from macOS next to a Linux terminal](images/applications.png)
+
 > **Experimental project.** It has been developed and tested on a single machine, with a single version of macOS.
 > Expect breakage, and keep a copy of any document you open with it.
 >
@@ -67,6 +69,8 @@ proto/tools/app.sh TextEdit            # open an app
 proto/tools/app.sh --arret             # quit macOS and its apps
 proto/tools/bureau.sh                  # the full macOS desktop, in a window
 ```
+
+![The Launcher, with the list of macOS apps, next to the macOS Chess app rendered with Metal](images/launcher.png)
 
 Drop a `.dmg`, `.pkg` or `.zip` onto the Launcher to install an app. The app must include an Intel version.
 

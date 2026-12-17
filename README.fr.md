@@ -4,6 +4,8 @@
 
 **Faire tourner de vraies applications macOS sur Linux, chacune dans sa fenêtre Wayland, sans machine virtuelle.**
 
+![Un bureau Linux avec le Navigateur (WebKit) du projet, TextEdit et la Calculatrice de macOS à côté d'un terminal Linux](images/applications.png)
+
 > **Projet expérimental.** Il a été développé et essayé sur une seule machine, avec une seule version de macOS.
 > Attends-toi à des pannes, et garde une copie des documents que tu ouvres avec.
 
@@ -67,6 +69,8 @@ proto/tools/app.sh TextEdit            # une application
 proto/tools/app.sh --arret             # ferme macOS et ses applications
 proto/tools/bureau.sh                  # le bureau macOS complet, dans une fenêtre
 ```
+
+![Le Launcher et sa liste d'applications macOS, à côté d'Échecs, dessiné avec Metal](images/launcher.png)
 
 Dépose un `.dmg`, un `.pkg` ou un `.zip` dans le Launcher pour installer une application. Elle doit contenir une version Intel.
 
