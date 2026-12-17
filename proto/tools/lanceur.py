@@ -110,7 +110,7 @@ def assurer(nom):
             log = open(f"{JOURNAUX}/svc-{re.sub('[^A-Za-z0-9.-]', '_', nom)}{'-' + inst[:8] if inst else ''}.log", 'ab')
             e = etats[cle] = subprocess.Popen(
                 ['./openmac', '-U', '-v', VERB, *c[1], '-r', '../../apple-binaries/rootfs', c[2],
-                 '-NSAutomaticInlinePredictionEnabled', 'NO', '-NSNavLastRootDirectory', '/Users/mac/Documents', '-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR'],
+                 '-NSAutomaticInlinePredictionEnabled', 'NO', '-NSNavLastRootDirectory', '/Users/mac/Documents', '-AppleLanguages', os.environ.get('MAC_LANGUES', '(en-US)'), '-AppleLocale', os.environ.get('MAC_LOCALE', 'en_US')],
                 cwd=ICI + '/../loader', stdout=log, stderr=log, env={**os.environ, 'OPENMAC_TRACE': os.environ.get('TRACE_SVC', ''), 'OPENMAC_TRACE_OBJ': '1' if os.environ.get('TRACE_SVC') else '', 'OPENMAC_SERVICES': ','.join(c[0]), 'OPENMAC_XPC_INSTANCE': inst, **({'OPENMAC_XPC': c[3]} if c[3:] else {}), **({'OPENMAC_OSLOG_TOUT': os.environ['TOUT_SVC']} if os.environ.get('TOUT_SVC') and nom == os.environ.get('TOUT_NOM') else {})})
     for _ in range(100):
         if publie(nom + ('#' + inst if inst else '')): return True
@@ -181,7 +181,7 @@ def lancer_ext(prog, fichier):
     except Exception: ident = min(services, key=len)  # Info.plist illisible pour Python
     env = {'XPC_SERVICE_NAME': ident, **d.get('EnvironmentVariables', {})}
     log = open(f"{JOURNAUX}/ext-{os.path.basename(prog)}.log", 'ab')
-    e = subprocess.Popen(['./openmac', '-U', '-v', os.environ.get('EXT_V', VERB), '-r', '../../apple-binaries/rootfs', prog, *d.get('ProgramArguments', [prog])[1:], '-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR'],
+    e = subprocess.Popen(['./openmac', '-U', '-v', os.environ.get('EXT_V', VERB), '-r', '../../apple-binaries/rootfs', prog, *d.get('ProgramArguments', [prog])[1:], '-AppleLanguages', os.environ.get('MAC_LANGUES', '(en-US)'), '-AppleLocale', os.environ.get('MAC_LOCALE', 'en_US')],
                          cwd=ICI + '/../loader', stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                          env={**os.environ, 'OPENMAC_DISKARB': '1', 'OPENMAC_PAS_DEVANT': '1', 'OPENMAC_SERVICES': ','.join(services), 'OPENMAC_XPC': ident, 'OPENMAC_XPC_BRUT': fichier,
                               'OPENMAC_ENV_APP': '\n'.join(f'{k}={v}' for k, v in env.items())})

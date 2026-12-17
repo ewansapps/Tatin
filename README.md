@@ -4,13 +4,13 @@
 
 **Run real macOS apps on Linux, each in its own Wayland window, without a virtual machine.**
 
-![A Linux desktop with Navigateur (the project's WebKit browser), TextEdit and Calculator from macOS next to a Linux terminal](images/applications.png)
+![A Linux desktop with Navigateur (the project's WebKit browser), TextEdit and Calculator from macOS next to a Linux terminal](images/applications-en.png)
 
 > **Experimental project.** It has been developed and tested on a single machine, with a single version of macOS.
 > Expect breakage, and keep a copy of any document you open with it.
 >
-> The installer and the Launcher are in English or French, depending on your system's language. The code comments and technical
-> notes are in French, and macOS itself always runs in French for now.
+> The macOS apps follow your system's language and keyboard layout. The installer and the Launcher are in English or French; the
+> code comments and technical notes are in French.
 
 ## How it works
 
@@ -70,7 +70,7 @@ proto/tools/app.sh --stop              # quit macOS and its apps
 proto/tools/bureau.sh                  # the full macOS desktop, in a window
 ```
 
-![The Launcher, with the list of macOS apps, next to the macOS Chess app rendered with Metal](images/launcher.png)
+![The Launcher, with the list of macOS apps, next to the macOS Chess app rendered with Metal](images/launcher-en.png)
 
 Drop a `.dmg`, `.pkg` or `.zip` onto the Launcher to install an app. The app must include an Intel version.
 
@@ -84,7 +84,7 @@ its hidden items; setting `OPENMAC_DOSSIER_LINUX=` (empty) removes it. This is n
 | Works | TextEdit, Calculator, Preview, Chess, Maps, Weather, Stocks, Activity Monitor, Mail (IMAP and SMTP, tested with a local server), GarageBand, Navigateur (our WebKit browser), sound, Internet, "Open With" |
 | Doesn't work | Spotlight and the searches that rely on it, iCloud, App Store, the Contacts list, drag and drop between Linux and macOS |
 | Without an NVIDIA card | Ordinary apps are displayed; those that require Metal (GarageBand…) are not |
-| Language | The installer and the Launcher follow your system's language (English or French); macOS apps always run in French |
+| Language | macOS apps follow your system's language and keyboard layout (tested in English, French and German); the installer and the Launcher are in English or French |
 
 The day-by-day technical notes are in [proto/README.md](proto/README.md) (in French).
 

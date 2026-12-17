@@ -12,6 +12,7 @@
 # SANS_ACCEL : 1 par défaut (WindowServer ne voit pas d'accélérateur et utilise son
 #   compositeur logiciel) ; 0 pour la voie Metal/NVAccel.
 cd "$(dirname "$0")/../loader" || exit 1
+. ../tools/langue.sh; unset MAC_LANGUES; langue_mac ../../apple-binaries/system
 duree=40
 [ "$1" = "-t" ] && { duree=$2; shift 2; }
 J=${JOURNAUX:-/tmp/openmac-session}
@@ -149,6 +150,8 @@ else:
 with open(f + '.n', 'wb') as s: plistlib.dump(d, s, fmt=plistlib.FMT_BINARY)
 os.replace(f + '.n', f)
 PY
+# clavier macOS : la disposition de Linux, sauf choix fait dans Réglages Système
+python3 -I ../tools/clavier.py "$MAISON/Library/Preferences/com.apple.HIToolbox.plist" 2>"$J/clavier.log"
 # GPU=2 : WindowServer compose l'écran avec la carte (Metal, IOPresentment)
 [ "$GPU" = 2 ] && SANS_ACCEL=
 # shaders traduits par le pilote Metal, gardés d'une session à l'autre
@@ -245,10 +248,10 @@ until grep -q 'service com.apple.windowserver.active publié' "$J/windowserver.l
 done
 echo "lancement de l'application ($*) pour $duree secondes ; la fenêtre apparaît après quelques secondes…"
 if [ "$1" = bureau ]; then # le Dock d'abord, comme job launchd ; la session dure autant que lui
-  OPENMAC_DISKARB=1 ARGS_APP="-AppleLanguages '(fr-FR)' -AppleLocale fr_FR" timeout "$duree" ../tools/demon.sh com.apple.Dock -U -v "$V" >"$J/application.log" 2>&1 &
+  OPENMAC_DISKARB=1 ARGS_APP="-AppleLanguages '$MAC_LANGUES' -AppleLocale $MAC_LOCALE" timeout "$duree" ../tools/demon.sh com.apple.Dock -U -v "$V" >"$J/application.log" 2>&1 &
   app=$!
   # horloge, Wi-Fi et Centre de contrôle, à droite de la barre de menus
-  (sleep 4; OPENMAC_PAS_DEVANT=1 OPENMAC_DISKARB=1 ARGS_APP="-AppleLanguages '(fr-FR)' -AppleLocale fr_FR" exec timeout "$duree" ../tools/demon.sh com.apple.controlcenter -U -v "${CC_V:-$V}" >"$J/controlcenter.log" 2>&1) &
+  (sleep 4; OPENMAC_PAS_DEVANT=1 OPENMAC_DISKARB=1 ARGS_APP="-AppleLanguages '$MAC_LANGUES' -AppleLocale $MAC_LOCALE" exec timeout "$duree" ../tools/demon.sh com.apple.controlcenter -U -v "${CC_V:-$V}" >"$J/controlcenter.log" 2>&1) &
 else
   timeout "$duree" ../tools/lancer.sh "$@" >"$J/application.log" 2>&1 &
   app=$!

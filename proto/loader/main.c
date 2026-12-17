@@ -266,8 +266,10 @@ dedans:
     int nenv = 0, napple = 0;
     for (int j = pargc - 1; j >= 0; j--) argv_p[j] = push_str(&k, argv[i + j]);
 
+    char lang[64];
+    snprintf(lang, sizeof lang, "LANG=%s", getenv("MAC_LANG") ? getenv("MAC_LANG") : "en_US.UTF-8"); /* tools/langue.sh */
     const char *base_env[] = {"PATH=/usr/bin:/bin:/usr/sbin:/sbin", getenv("OPENMAC_MAISON") ? "HOME=/Users/mac" : "HOME=/tmp", "TMPDIR=/tmp/",
-                              "USER=mac", "SHELL=/bin/zsh", "LANG=fr_FR.UTF-8"};
+                              "USER=mac", "SHELL=/bin/zsh", lang};
     if (g_enfant) {
         for (char **q = environ; *q && nenv < 4000; q++) if (!strncmp(*q, "M:", 2)) envp_p[nenv++] = push_str(&k, *q + 2);
     } else

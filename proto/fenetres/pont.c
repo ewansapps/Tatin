@@ -1019,11 +1019,33 @@ static int taille_ecran(void)
     return 0;
 }
 
+/* « fenetres --clavier » : écrit la disposition du clavier de Linux (texte xkb), pour tools/clavier.py */
+static void kc_plan(void *d, struct wl_keyboard *k, uint32_t f, int32_t fd, uint32_t n)
+{
+    char *p = f == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 ? mmap(NULL, n, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+    if (p != MAP_FAILED) { fwrite(p, 1, strnlen(p, n), stdout); munmap(p, n); }
+    close(fd);
+}
+static void kc_entre(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *f, struct wl_array *t) { }
+static void kc_sort(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *f) { }
+static void kc_touche(void *d, struct wl_keyboard *k, uint32_t s, uint32_t t, uint32_t c, uint32_t e) { }
+static const struct wl_keyboard_listener ecoute_kc = {.keymap = kc_plan, .enter = kc_entre, .leave = kc_sort, .key = kc_touche, .modifiers = k_mods};
+static int plan_clavier(void)
+{
+    if (!(dpy = wl_display_connect(NULL))) return 1;
+    wl_registry_add_listener(wl_display_get_registry(dpy), &ecoute_reg, NULL);
+    wl_display_roundtrip(dpy);
+    if (!seat) return 1;
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &ecoute_kc, NULL);
+    return wl_display_roundtrip(dpy) < 0;
+}
+
 static void arret(int s) { finir = 1; }
 
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--ecran")) return taille_ecran();
+    if (argc == 2 && !strcmp(argv[1], "--clavier")) return plan_clavier();
     if (argc < 3) { fprintf(stderr, "usage : %s dossier écran [secondes]\n", argv[0]); return 2; }
     dossier = argv[1];
     double delai = argc > 3 ? atof(argv[3]) * 1e3 : 0;

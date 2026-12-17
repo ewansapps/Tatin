@@ -11,6 +11,14 @@ enum { CMD = 1 << 20, MAJ = 1 << 17, ALT = 1 << 19, CTRL = 1 << 18 };
 @class Page;
 static NSMutableArray<Page *> *pages;
 
+/* texte français si macOS est en français, anglais sinon */
+static NSString *T(NSString *fr, NSString *en)
+{
+    static int l = -1;
+    if (l < 0) l = [[NSLocale preferredLanguages].firstObject hasPrefix:@"fr"];
+    return l ? fr : en;
+}
+
 static NSString *echappe(NSString *s)
 {
     s = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
@@ -90,17 +98,17 @@ static Page *page_active(void)
     NSWindow *w = [[NSWindow alloc] initWithContentRect:r styleMask:1 | 2 | 4 | 8 backing:2 defer:NO];
     w.releasedWhenClosed = NO;
     w.delegate = self;
-    w.title = @"Nouvel onglet";
+    w.title = T(@"Nouvel onglet", @"New Tab");
     w.minSize = (NSSize){520, 320};
     w.tabbingIdentifier = @"navigateur";
     w.tabbingMode = 1; /* toujours en onglets */
     self.fenetre = w;
 
-    self.recule = [self bouton:@"chevron.left" aide:@"Page précédente" action:@selector(recule:)];
-    self.avance = [self bouton:@"chevron.right" aide:@"Page suivante" action:@selector(avance:)];
-    self.recharge = [self bouton:@"arrow.clockwise" aide:@"Recharger la page" action:@selector(recharge:)];
+    self.recule = [self bouton:@"chevron.left" aide:T(@"Page précédente", @"Previous Page") action:@selector(recule:)];
+    self.avance = [self bouton:@"chevron.right" aide:T(@"Page suivante", @"Next Page") action:@selector(avance:)];
+    self.recharge = [self bouton:@"arrow.clockwise" aide:T(@"Recharger la page", @"Reload Page") action:@selector(recharge:)];
     NSTextField *c = [Champ textFieldWithString:@""];
-    c.placeholderString = @"Rechercher ou saisir une adresse";
+    c.placeholderString = T(@"Rechercher ou saisir une adresse", @"Search or enter an address");
     c.bezelStyle = 1; /* arrondi */
     c.font = [NSFont systemFontOfSize:13];
     c.target = self;
@@ -146,11 +154,11 @@ static Page *page_active(void)
 - (NSToolbarItem *)toolbar:(NSToolbar *)t itemForItemIdentifier:(NSString *)i willBeInsertedIntoToolbar:(BOOL)f
 {
     NSToolbarItem *o = [[NSToolbarItem alloc] initWithItemIdentifier:i];
-    if ([i isEqualToString:@"recule"]) { o.view = self.recule; o.label = @"Précédent"; }
-    else if ([i isEqualToString:@"avance"]) { o.view = self.avance; o.label = @"Suivant"; }
-    else if ([i isEqualToString:@"recharge"]) { o.view = self.recharge; o.label = @"Recharger"; }
-    else if ([i isEqualToString:@"champ"]) { o.view = self.champ; o.label = @"Adresse"; o.visibilityPriority = 1000; o.minSize = (NSSize){240, 28}; o.maxSize = (NSSize){4000, 28}; }
-    else { o.view = [self bouton:@"plus" aide:@"Nouvel onglet" action:@selector(newWindowForTab:)]; o.label = @"Nouvel onglet"; }
+    if ([i isEqualToString:@"recule"]) { o.view = self.recule; o.label = T(@"Précédent", @"Back"); }
+    else if ([i isEqualToString:@"avance"]) { o.view = self.avance; o.label = T(@"Suivant", @"Forward"); }
+    else if ([i isEqualToString:@"recharge"]) { o.view = self.recharge; o.label = T(@"Recharger", @"Reload"); }
+    else if ([i isEqualToString:@"champ"]) { o.view = self.champ; o.label = T(@"Adresse", @"Address"); o.visibilityPriority = 1000; o.minSize = (NSSize){240, 28}; o.maxSize = (NSSize){4000, 28}; }
+    else { o.view = [self bouton:@"plus" aide:T(@"Nouvel onglet", @"New Tab") action:@selector(newWindowForTab:)]; o.label = T(@"Nouvel onglet", @"New Tab"); }
     return o;
 }
 
@@ -160,7 +168,7 @@ static Page *page_active(void)
     self.recule.enabled = v.canGoBack;
     self.avance.enabled = v.canGoForward;
     NSString *t = v.title;
-    self.fenetre.title = t.length ? t : v.URL.host.length ? v.URL.host : @"Nouvel onglet";
+    self.fenetre.title = t.length ? t : v.URL.host.length ? v.URL.host : T(@"Nouvel onglet", @"New Tab");
     if (![self.champ currentEditor]) self.champ.stringValue = v.URL && ![v.URL.absoluteString isEqualToString:@"about:blank"] ? v.URL.absoluteString : @"";
     double p = v.estimatedProgress;
     NSRect b = self.fenetre.contentView.bounds;
@@ -212,7 +220,7 @@ static Page *page_active(void)
     NSRect b = self.fenetre.contentView.bounds;
     NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, b.size.width, 36)];
     v.autoresizingMask = 2 | 32;
-    NSButton *x = [self bouton:@"xmark" aide:@"Fermer" action:@selector(bandeauFerme:)];
+    NSButton *x = [self bouton:@"xmark" aide:T(@"Fermer", @"Close") action:@selector(bandeauFerme:)];
     x.frame = NSMakeRect(b.size.width - 40, 5, 30, 26);
     x.autoresizingMask = 1;
     [v addSubview:x];
@@ -225,7 +233,7 @@ static Page *page_active(void)
 {
     NSView *v = [self nouveauBandeau];
     NSTextField *c = [NSTextField textFieldWithString:@""];
-    c.placeholderString = @"Rechercher dans la page";
+    c.placeholderString = T(@"Rechercher dans la page", @"Find in page");
     c.frame = NSMakeRect(12, 6, 280, 24);
     c.target = self;
     c.action = @selector(chercheSuivant:);
@@ -246,7 +254,7 @@ static Page *page_active(void)
     f.backwards = arriere;
     f.wraps = YES;
     NSTextField *e = self.etat;
-    [self.web findString:self.cherche.stringValue withConfiguration:f completionHandler:^(WKFindResult *r) { e.stringValue = r.matchFound ? @"" : @"Introuvable"; }];
+    [self.web findString:self.cherche.stringValue withConfiguration:f completionHandler:^(WKFindResult *r) { e.stringValue = r.matchFound ? @"" : T(@"Introuvable", @"Not found"); }];
 }
 - (void)chercheSuivant:(id)s { [self chercheSens:NO]; }
 - (void)cherchePrecedent:(id)s { [self chercheSens:YES]; }
@@ -280,8 +288,8 @@ static Page *page_active(void)
     NSLog(@"échec de chargement : %@ %ld", e.domain, (long)e.code);
     NSURL *u = self.web.URL;
     id s = [e.userInfo objectForKey:@"NSErrorFailingURLStringKey"];
-    [self.web loadHTMLString:[NSString stringWithFormat:@"<meta charset=utf-8><title>Page inaccessible</title><style>:root{color-scheme:light dark}body{font:15px -apple-system;max-width:34em;margin:18vh auto;padding:0 2em}h1{font-size:24px}p{line-height:1.5}</style>"
-        "<h1>Impossible d’ouvrir la page</h1><p>%@</p><p style=\"opacity:.6;word-break:break-all\">%@</p>", echappe(e.localizedDescription), s ? echappe(s) : @""] baseURL:u];
+    [self.web loadHTMLString:[NSString stringWithFormat:@"<meta charset=utf-8><title>%@</title><style>:root{color-scheme:light dark}body{font:15px -apple-system;max-width:34em;margin:18vh auto;padding:0 2em}h1{font-size:24px}p{line-height:1.5}</style>"
+        "<h1>%@</h1><p>%@</p><p style=\"opacity:.6;word-break:break-all\">%@</p>", T(@"Page inaccessible", @"Page unavailable"), T(@"Impossible d’ouvrir la page", @"Can’t open the page"), echappe(e.localizedDescription), s ? echappe(s) : @""] baseURL:u];
 }
 - (void)webView:(WKWebView *)v didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { [self echec:e]; }
 - (void)webView:(WKWebView *)v didFinishNavigation:(WKNavigation *)n { NSLog(@"page chargée : %@", v.title); }
@@ -293,7 +301,7 @@ static Page *page_active(void)
 - (void)download:(WKDownload *)d decideDestinationUsingResponse:(NSURLResponse *)r suggestedFilename:(NSString *)nom completionHandler:(void (^)(NSURL *))h
 {
     NSString *dossier = [NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"], *base = nom.lastPathComponent;
-    if (!base.length) base = @"téléchargement";
+    if (!base.length) base = T(@"téléchargement", @"download");
     NSString *p = [dossier stringByAppendingPathComponent:base];
     for (int i = 2; [[NSFileManager defaultManager] fileExistsAtPath:p]; i++) {
         NSString *ext = base.pathExtension;
@@ -301,7 +309,7 @@ static Page *page_active(void)
     }
     self.telecharge = [NSURL fileURLWithPath:p];
     NSLog(@"téléchargement vers %@", p);
-    [self annonce:[NSString stringWithFormat:@"Téléchargement de « %@ »…", p.lastPathComponent] bouton:NO];
+    [self annonce:[NSString stringWithFormat:T(@"Téléchargement de « %@ »…", @"Downloading “%@”…"), p.lastPathComponent] bouton:NO];
     h(self.telecharge);
 }
 - (void)annonce:(NSString *)t bouton:(BOOL)b
@@ -311,12 +319,12 @@ static Page *page_active(void)
     e.frame = NSMakeRect(12, 9, 560, 18);
     [v addSubview:e];
     if (!b) return;
-    NSButton *m = [NSButton buttonWithTitle:@"Afficher dans le Finder" target:self action:@selector(montre:)];
+    NSButton *m = [NSButton buttonWithTitle:T(@"Afficher dans le Finder", @"Show in Finder") target:self action:@selector(montre:)];
     m.frame = NSMakeRect(580, 4, 190, 28);
     [v addSubview:m];
 }
-- (void)downloadDidFinish:(WKDownload *)d { NSLog(@"téléchargement terminé"); [self annonce:[NSString stringWithFormat:@"« %@ » est dans Téléchargements.", self.telecharge.path.lastPathComponent] bouton:YES]; }
-- (void)download:(WKDownload *)d didFailWithError:(NSError *)e resumeData:(id)r { NSLog(@"échec de téléchargement : %@ %ld", e.domain, (long)e.code); [self annonce:[@"Échec du téléchargement : " stringByAppendingString:e.localizedDescription] bouton:NO]; }
+- (void)downloadDidFinish:(WKDownload *)d { NSLog(@"téléchargement terminé"); [self annonce:[NSString stringWithFormat:T(@"« %@ » est dans Téléchargements.", @"“%@” is in Downloads."), self.telecharge.path.lastPathComponent] bouton:YES]; }
+- (void)download:(WKDownload *)d didFailWithError:(NSError *)e resumeData:(id)r { NSLog(@"échec de téléchargement : %@ %ld", e.domain, (long)e.code); [self annonce:[T(@"Échec du téléchargement : ", @"Download failed: ") stringByAppendingString:e.localizedDescription] bouton:NO]; }
 - (void)montre:(id)s { if (self.telecharge) [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[self.telecharge]]; }
 
 /* demandes des pages */
@@ -328,7 +336,7 @@ static Page *page_active(void)
 - (NSAlert *)alerte:(NSString *)m de:(WKFrameInfo *)f
 {
     NSAlert *a = [NSAlert new];
-    a.messageText = [NSString stringWithFormat:@"Message de %@", f.request.URL.host.length ? f.request.URL.host : @"la page"];
+    a.messageText = [NSString stringWithFormat:T(@"Message de %@", @"Message from %@"), f.request.URL.host.length ? f.request.URL.host : T(@"la page", @"the page")];
     a.informativeText = m;
     [a addButtonWithTitle:@"OK"];
     return a;
@@ -340,13 +348,13 @@ static Page *page_active(void)
 - (void)webView:(WKWebView *)v runJavaScriptConfirmPanelWithMessage:(NSString *)m initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(BOOL))h
 {
     NSAlert *a = [self alerte:m de:f];
-    [a addButtonWithTitle:@"Annuler"];
+    [a addButtonWithTitle:T(@"Annuler", @"Cancel")];
     [a beginSheetModalForWindow:self.fenetre completionHandler:^(NSInteger r) { h(r == 1000); }];
 }
 - (void)webView:(WKWebView *)v runJavaScriptTextInputPanelWithPrompt:(NSString *)m defaultText:(NSString *)d initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(NSString *))h
 {
     NSAlert *a = [self alerte:m de:f];
-    [a addButtonWithTitle:@"Annuler"];
+    [a addButtonWithTitle:T(@"Annuler", @"Cancel")];
     NSTextField *c = [NSTextField textFieldWithString:d ? d : @""];
     c.frame = NSMakeRect(0, 0, 260, 24);
     a.accessoryView = c;
@@ -421,47 +429,47 @@ int main(void)
         app.delegate = d;
         [app setActivationPolicy:0];
         NSMenu *b = [[NSMenu alloc] initWithTitle:@""], *m = menu(b, @"Navigateur");
-        entree(m, @"À propos de Navigateur", @selector(orderFrontStandardAboutPanel:), @"", 0, nil);
+        entree(m, T(@"À propos de Navigateur", @"About Navigateur"), @selector(orderFrontStandardAboutPanel:), @"", 0, nil);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Masquer Navigateur", @selector(hide:), @"h", 0, nil);
-        entree(m, @"Masquer les autres", @selector(hideOtherApplications:), @"h", CMD | ALT, nil);
-        entree(m, @"Tout afficher", @selector(unhideAllApplications:), @"", 0, nil);
+        entree(m, T(@"Masquer Navigateur", @"Hide Navigateur"), @selector(hide:), @"h", 0, nil);
+        entree(m, T(@"Masquer les autres", @"Hide Others"), @selector(hideOtherApplications:), @"h", CMD | ALT, nil);
+        entree(m, T(@"Tout afficher", @"Show All"), @selector(unhideAllApplications:), @"", 0, nil);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Quitter Navigateur", @selector(terminate:), @"q", 0, nil);
-        m = menu(b, @"Fichier");
-        entree(m, @"Nouvel onglet", @selector(nouveau:), @"t", 0, d);
-        entree(m, @"Ouvrir une adresse…", @selector(p_vaAdresse:), @"l", 0, d);
+        entree(m, T(@"Quitter Navigateur", @"Quit Navigateur"), @selector(terminate:), @"q", 0, nil);
+        m = menu(b, T(@"Fichier", @"File"));
+        entree(m, T(@"Nouvel onglet", @"New Tab"), @selector(nouveau:), @"t", 0, d);
+        entree(m, T(@"Ouvrir une adresse…", @"Open Location…"), @selector(p_vaAdresse:), @"l", 0, d);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Fermer l’onglet", @selector(performClose:), @"w", 0, nil);
-        m = menu(b, @"Édition");
-        entree(m, @"Annuler", @selector(undo:), @"z", 0, nil);
-        entree(m, @"Rétablir", @selector(redo:), @"z", CMD | MAJ, nil);
+        entree(m, T(@"Fermer l’onglet", @"Close Tab"), @selector(performClose:), @"w", 0, nil);
+        m = menu(b, T(@"Édition", @"Edit"));
+        entree(m, T(@"Annuler", @"Undo"), @selector(undo:), @"z", 0, nil);
+        entree(m, T(@"Rétablir", @"Redo"), @selector(redo:), @"z", CMD | MAJ, nil);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Couper", @selector(cut:), @"x", 0, nil);
-        entree(m, @"Copier", @selector(copy:), @"c", 0, nil);
-        entree(m, @"Coller", @selector(paste:), @"v", 0, nil);
-        entree(m, @"Tout sélectionner", @selector(selectAll:), @"a", 0, nil);
+        entree(m, T(@"Couper", @"Cut"), @selector(cut:), @"x", 0, nil);
+        entree(m, T(@"Copier", @"Copy"), @selector(copy:), @"c", 0, nil);
+        entree(m, T(@"Coller", @"Paste"), @selector(paste:), @"v", 0, nil);
+        entree(m, T(@"Tout sélectionner", @"Select All"), @selector(selectAll:), @"a", 0, nil);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Rechercher dans la page…", @selector(p_chercheDansPage:), @"f", 0, d);
-        entree(m, @"Occurrence suivante", @selector(p_chercheSuivant:), @"g", 0, d);
-        entree(m, @"Occurrence précédente", @selector(p_cherchePrecedent:), @"g", CMD | MAJ, d);
-        m = menu(b, @"Présentation");
-        entree(m, @"Recharger la page", @selector(p_recharge:), @"r", 0, d);
-        entree(m, @"Arrêter", @selector(p_arrete:), @".", 0, d);
+        entree(m, T(@"Rechercher dans la page…", @"Find in Page…"), @selector(p_chercheDansPage:), @"f", 0, d);
+        entree(m, T(@"Occurrence suivante", @"Find Next"), @selector(p_chercheSuivant:), @"g", 0, d);
+        entree(m, T(@"Occurrence précédente", @"Find Previous"), @selector(p_cherchePrecedent:), @"g", CMD | MAJ, d);
+        m = menu(b, T(@"Présentation", @"View"));
+        entree(m, T(@"Recharger la page", @"Reload Page"), @selector(p_recharge:), @"r", 0, d);
+        entree(m, T(@"Arrêter", @"Stop"), @selector(p_arrete:), @".", 0, d);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Agrandir", @selector(p_agrandit:), @"+", 0, d);
-        entree(m, @"Réduire", @selector(p_reduit:), @"-", 0, d);
-        entree(m, @"Taille réelle", @selector(p_tailleReelle:), @"0", 0, d);
+        entree(m, T(@"Agrandir", @"Zoom In"), @selector(p_agrandit:), @"+", 0, d);
+        entree(m, T(@"Réduire", @"Zoom Out"), @selector(p_reduit:), @"-", 0, d);
+        entree(m, T(@"Taille réelle", @"Actual Size"), @selector(p_tailleReelle:), @"0", 0, d);
         [m addItem:[NSMenuItem separatorItem]];
-        entree(m, @"Plein écran", @selector(toggleFullScreen:), @"f", CMD | CTRL, nil);
-        m = menu(b, @"Historique");
-        entree(m, @"Page précédente", @selector(p_recule:), @"[", 0, d);
-        entree(m, @"Page suivante", @selector(p_avance:), @"]", 0, d);
-        entree(m, @"Accueil", @selector(p_accueil:), @"H", CMD | MAJ, d);
-        m = menu(b, @"Fenêtre");
-        entree(m, @"Placer dans le Dock", @selector(performMiniaturize:), @"m", 0, nil);
-        entree(m, @"Onglet suivant", @selector(selectNextTab:), @"\t", CTRL, nil);
-        entree(m, @"Onglet précédent", @selector(selectPreviousTab:), @"\t", CTRL | MAJ, nil);
+        entree(m, T(@"Plein écran", @"Full Screen"), @selector(toggleFullScreen:), @"f", CMD | CTRL, nil);
+        m = menu(b, T(@"Historique", @"History"));
+        entree(m, T(@"Page précédente", @"Previous Page"), @selector(p_recule:), @"[", 0, d);
+        entree(m, T(@"Page suivante", @"Next Page"), @selector(p_avance:), @"]", 0, d);
+        entree(m, T(@"Accueil", @"Home"), @selector(p_accueil:), @"H", CMD | MAJ, d);
+        m = menu(b, T(@"Fenêtre", @"Window"));
+        entree(m, T(@"Placer dans le Dock", @"Minimize"), @selector(performMiniaturize:), @"m", 0, nil);
+        entree(m, T(@"Onglet suivant", @"Next Tab"), @selector(selectNextTab:), @"\t", CTRL, nil);
+        entree(m, T(@"Onglet précédent", @"Previous Tab"), @selector(selectPreviousTab:), @"\t", CTRL | MAJ, nil);
         app.windowsMenu = m;
         app.mainMenu = b;
         [app run];

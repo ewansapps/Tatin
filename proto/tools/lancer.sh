@@ -3,6 +3,7 @@
 # Usage : tools/lancer.sh TextEdit | /chemin/macOS/App.app | /chemin/macOS/programme [arguments...]
 # Un nom simple est cherché dans les applications d'Apple, /Applications puis ~/Applications.
 cd "$(dirname "$0")/../loader" || exit 1
+. ../tools/langue.sh; langue_mac ../../apple-binaries/system # (dans une session : déjà fixée par session.sh)
 B=$(realpath ../../apple-binaries)
 app=$1; shift
 case $app in
@@ -35,4 +36,4 @@ paquet=${paquet-}
 # sans fin le remplissage automatique dès qu'un champ de texte existe
 # outil en ligne de commande (hors .app, ex. /usr/bin/afplay) : ses seuls arguments
 [ -z "$paquet" ] && case $app in /usr/*|/bin/*|/sbin/*) exec ./openmac ${APP_OPTS--U} -v "${VERBOSITE:-1}" -r ../../apple-binaries/rootfs "$app" "$@" ;; esac
-exec ./openmac ${APP_OPTS--U} -v "${VERBOSITE:-1}" -r ../../apple-binaries/rootfs "$app" "$@" -NSAutoFillHeuristicsEnabled NO -NSAutomaticInlinePredictionEnabled NO -NSNavLastRootDirectory /Users/mac/Documents ${LANGUE_OPTS--AppleLanguages (fr-FR) -AppleLocale fr_FR}
+exec ./openmac ${APP_OPTS--U} -v "${VERBOSITE:-1}" -r ../../apple-binaries/rootfs "$app" "$@" -NSAutoFillHeuristicsEnabled NO -NSAutomaticInlinePredictionEnabled NO -NSNavLastRootDirectory /Users/mac/Documents ${LANGUE_OPTS--AppleLanguages $MAC_LANGUES -AppleLocale $MAC_LOCALE}

@@ -37,6 +37,7 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 @end
 @interface NSMutableArray<T> : NSArray<T> - (void)addObject:(T)o; - (void)removeObject:(T)o; @end
 @interface NSDictionary : NSObject - (id)objectForKey:(id)k; @end
+@interface NSLocale : NSObject + (NSArray<NSString *> *)preferredLanguages; @end
 @interface NSNumber : NSObject + (id)numberWithBool:(BOOL)b; @end
 @interface NSURL : NSObject
 + (instancetype)URLWithString:(NSString *)s; + (instancetype)fileURLWithPath:(NSString *)p;

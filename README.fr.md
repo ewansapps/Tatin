@@ -4,7 +4,7 @@
 
 **Faire tourner de vraies applications macOS sur Linux, chacune dans sa fenêtre Wayland, sans machine virtuelle.**
 
-![Un bureau Linux avec le Navigateur (WebKit) du projet, TextEdit et la Calculatrice de macOS à côté d'un terminal Linux](images/applications.png)
+![Un bureau Linux avec le Navigateur (WebKit) du projet, TextEdit et la Calculatrice de macOS à côté d'un terminal Linux](images/applications-fr.png)
 
 > **Projet expérimental.** Il a été développé et essayé sur une seule machine, avec une seule version de macOS.
 > Attends-toi à des pannes, et garde une copie des documents que tu ouvres avec.
@@ -70,7 +70,7 @@ proto/tools/app.sh --arret             # ferme macOS et ses applications
 proto/tools/bureau.sh                  # le bureau macOS complet, dans une fenêtre
 ```
 
-![Le Launcher et sa liste d'applications macOS, à côté d'Échecs, dessiné avec Metal](images/launcher.png)
+![Le Launcher et sa liste d'applications macOS, à côté d'Échecs, dessiné avec Metal](images/launcher-fr.png)
 
 Dépose un `.dmg`, un `.pkg` ou un `.zip` dans le Launcher pour installer une application. Elle doit contenir une version Intel.
 
@@ -85,7 +85,7 @@ visible dans `/Users/mac/Linux`, sans ses éléments cachés ; `OPENMAC_DOSSIER_
 | Marche | TextEdit, Calculatrice, Aperçu, Échecs, Plans, Météo, Bourse, Moniteur d'activité, Mail (IMAP et SMTP, essayé avec un serveur local), GarageBand, Navigateur (WebKit), son, Internet, « Ouvrir avec » |
 | Ne marche pas | Spotlight et les recherches qui en dépendent, iCloud, App Store, la liste de Contacts, le glisser-déposer entre Linux et macOS |
 | Sans carte NVIDIA | Les applications ordinaires s'affichent, celles qui exigent Metal (GarageBand…) non |
-| Langue | L'installateur et le Launcher suivent la langue du système (français ou anglais) ; les applications macOS s'affichent toujours en français |
+| Langue | Les applications macOS suivent la langue et le clavier du système (essayé en français, anglais et allemand) ; l'installateur et le Launcher sont en français ou en anglais |
 
 Le détail technique, jour par jour, est dans [proto/README.md](proto/README.md).
 

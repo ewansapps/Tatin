@@ -977,4 +977,9 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
 ## Français et anglais (17 décembre 2026)
 - Installateur, Launcher, menu et notifications : français si le système est en français, anglais sinon ; `OPENMAC_LANGUE=fr|en` l'impose. Chaque message porte ses deux versions : `T('français', 'English')` (`launcher/langue.py`, `tools/langue.sh`). Pour en ajouter un, écrire les deux.
 - Options en anglais en plus des françaises : `--download`, `--check`, `--redo`… (`installer.sh --help`), `app.sh --start`, `--stop`, `--files`, `menu.py --remove`.
-- Entrées de menu : `Name` en anglais et `Name[fr]`. Restent en français : applications macOS, Navigateur, commentaires, tests.
+- Entrées de menu : `Name` en anglais et `Name[fr]`. Restent en français : commentaires et tests.
+
+## Langue et clavier de macOS (17 décembre 2026)
+- `tools/langue.sh` (`langue_mac`) traduit la langue de Linux pour macOS : `MAC_LANGUES` (langue des messages), `MAC_LOCALE` (région des formats, d'après `LC_TIME`), `MAC_LANG` (programmes Unix). `session.sh` les fixe pour toute la session ; avant, le français était écrit en dur. Sans traduction dans la langue demandée, une application s'affiche en anglais.
+- `tools/clavier.py` pose la disposition de Linux (lue par `tools/fenetres --clavier`) dans `com.apple.HIToolbox.plist`. Sans elle, une installation neuve avait le clavier français d'Apple pour tout le monde. Une disposition choisie dans macOS est respectée ; un changement sous Linux est suivi au démarrage suivant de macOS. Disposition inconnue : américaine.
+- Essayé : anglais avec `us`, allemand avec `de`, français avec `fr`. Les autres dispositions viennent de la table, sans avoir été essayées.

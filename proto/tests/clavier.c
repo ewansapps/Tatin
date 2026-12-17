@@ -1,4 +1,4 @@
-/* Choisit la disposition du clavier macOS : clavier IDENTIFIANT
+/* Choisit la disposition du clavier macOS : clavier IDENTIFIANT...
  * (ex. com.apple.keylayout.French-PC). Sans argument, liste les dispositions. */
 #include <stdio.h>
 #include <string.h>
@@ -23,7 +23,7 @@ int main(int argc, char **argv)
         char id[200] = "";
         CFStringGetCString(TISGetInputSourceProperty(s, kTISPropertyInputSourceID), id, sizeof id, 0x08000100);
         if (argc < 2 || argv[1][0] == '-') printf("clavier : %s\n", id);
-        else if (!strcmp(id, argv[1])) {
+        else for (int k = 1; k < argc; k++) if (!strcmp(id, argv[k])) {
             int a = TISEnableInputSource(s), b = TISSelectInputSource(s);
             printf("clavier : %s activé (%d), choisi (%d)\n", id, a, b);
         }
