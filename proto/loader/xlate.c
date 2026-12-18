@@ -269,7 +269,7 @@ const char *path_to_host(const char *mac, char *buf, size_t len)
 
 /* Liens symboliques de la racine qui pointent hors d'elle (montages) :
  * chemin hôte réel -> chemin macOS, pour traduire F_GETPATH & co. */
-static struct { char host[1024]; const char *mac; } aliases[8];
+static struct { char host[4096]; const char *mac; } aliases[8]; /* realpath exige PATH_MAX : avec _FORTIFY_SOURCE (Ubuntu), moins = arrêt immédiat */
 static int n_aliases;
 
 void path_aliases_init(void)

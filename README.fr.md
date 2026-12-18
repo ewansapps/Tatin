@@ -32,7 +32,9 @@ gardent le nom `openmac`.*
 ## Ce qu'il faut
 
 - Un processeur x86_64 avec AVX2 (Intel Haswell, AMD Zen, ou plus récent) et Linux 5.11 ou plus récent.
-- Une session Wayland. Seul Hyprland a été essayé.
+- Une session Wayland. Au quotidien, seul Hyprland sous CachyOS a été essayé. L'installation et les tests
+  automatiques passent aussi dans des conteneurs Ubuntu 24.04, Ubuntu 26.04 et Fedora 45, mais rien n'a été essayé sur un vrai bureau
+  GNOME ou KDE.
 - macOS 26.7.2 (25G332), la seule version essayée. Le script le télécharge depuis les serveurs d'Apple (10 Go), ou le copie d'une
   partition où il est déjà installé, en version Intel. Il faut alors [apfs-fuse](https://github.com/sgan81/apfs-fuse).
 - 30 Go libres.

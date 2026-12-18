@@ -143,11 +143,16 @@ while IFS='|' read -r quoi arch deb fed role; do
   [ -n "$quoi" ] || continue
   present "$quoi" && continue
   nom=$(printf '%s|%s|%s|%s' "$quoi" "$arch" "$deb" "$fed" | cut -d'|' -f$col)
-  if [ -n "$role" ]; then options="$options $nom"; avis "facultatif, absent : $nom (${role%%/*})" "optional, missing: $nom (${role##*/})"; else paquets="$paquets $nom"; fi
+  if [ -n "$role" ] && [ $col = 3 ] && apt-cache show bash >/dev/null 2>&1 && ! apt-cache show "$nom" >/dev/null 2>&1; then
+    avis "facultatif, n'existe pas dans cette version du système : $nom (${role%%/*})" "optional, not available in this version of the system: $nom (${role##*/})" # sinon apt refuse toute la ligne
+  elif [ -n "$role" ]; then options="$options $nom"; avis "facultatif, absent : $nom (${role%%/*})" "optional, missing: $nom (${role##*/})"; else paquets="$paquets $nom"; fi
 done <<<"$DEPS"
 if [ -n "$paquets" ]; then rate "programmes manquants. À lancer dans ton terminal :" "missing programs. Run this in your terminal:"; echo "      $inst $(tr ' ' '\n' <<<"$paquets" | grep . | sort -u | tr '\n' ' ')"; grave=1
 else ok "programmes et bibliothèques nécessaires" "required programs and libraries"; fi
 [ -z "$options" ] || echo "      $inst$options"
+if present gtk: && ! python3 -I -c 'import sys, gi; gi.require_version("Adw", "1"); from gi.repository import Adw; sys.exit((Adw.MAJOR_VERSION, Adw.MINOR_VERSION) < (1, 5))' 2>/dev/null; then
+  avis "libadwaita trop ancienne pour le Launcher (il faut la 1.5) : ouvre les applications avec proto/tools/app.sh" "libadwaita is too old for the Launcher (1.5 is required): open apps with proto/tools/app.sh"
+fi
 
 if [ -e /dev/nvidiactl ]; then ok "carte NVIDIA (pilote de NVIDIA) : accélération possible avec --pilote-gpu" "NVIDIA card (NVIDIA's driver): acceleration available with --gpu-driver"
 else avis "pas de carte NVIDIA avec son pilote : macOS sera dessiné par le processeur (plus lent, sans Metal)" "no NVIDIA card with its driver: macOS will be drawn by the processor (slower, no Metal)"; fi

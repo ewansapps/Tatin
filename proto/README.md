@@ -990,3 +990,12 @@ Aperçu réparé (16 décembre) : ses tuiles demandent une IOSurface dont la lar
 ## Rapport pour les signalements (17 décembre 2026)
 - `installer.sh --rapport` (`tools/rapport.py`) écrit `tatin-report.txt` : système, vérifications, tests, fin de la session et plantages. Les journaux peuvent contenir des noms de fichiers ou du texte : seules les lignes de plantage d'openmac, qui ne contiennent que des adresses, en sont extraites (expressions `PLANTAGE` et `SUITE`). Pour retrouver les fonctions : `tools/sym.sh`, les adresses sont les mêmes avec le même macOS.
 - Formulaires GitHub : `.github/ISSUE_TEMPLATE`.
+
+## Autres distributions (18 décembre 2026)
+Dépôt public cloné dans des conteneurs podman (Ubuntu 24.04, 26.04, Fedora 45), paquets installés avec les lignes données par `installer.sh`, fichiers d'Apple prêtés en lecture seule : 39/39 partout (les 2 autres tests demandent le pilote NVIDIA). Corrigé :
+- Ubuntu compile avec `_FORTIFY_SOURCE` : `realpath` dans une case de 1024 octets (xlate.c) arrêtait le chargeur aussitôt, 0/39. Pour reproduire ailleurs : `make CC="gcc -D_FORTIFY_SOURCE=3"`.
+- Ubuntu 24.04 : pas de `libsdl3-dev` (apt refusait alors toute la ligne facultative) ; libadwaita 1.5 sans `Adw.Spinner`, le Launcher plantait.
+- `fenetres --clavier` : `repeat_info` sans fonction (arrêt à chaque fois, sortie tronquée) et clavier demandé même s'il n'y en a pas (Mutter 46 en meurt).
+- Restes d'une session tuée effacés avant le pont, et un programme « zombie » n'est plus pris pour une application ouverte.
+- `cmp` n'est pas toujours installé : le test du réseau s'en passe.
+Vu avec Sway (photo) et Mutter 46 (images régulières, bonnes tailles) sous Ubuntu 24.04, KWin 6.8 sous Fedora (fenêtres créées ; son écran virtuel ne rafraîchit pas, même avec weston-simple-shm). Non essayé : GNOME Shell et Plasma complets, restriction AppArmor d'Ubuntu (le noyau est celui de l'hôte), téléchargement complet de macOS, son, GPU.

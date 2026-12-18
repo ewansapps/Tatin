@@ -50,6 +50,7 @@ if ! vivante && [ -z "$bureau" ]; then # bureau macOS complet déjà ouvert : l'
   fi
   dire "$titre" "$(T "Démarrage de macOS en arrière-plan (30 à 60 secondes la première fois)…" "Starting macOS in the background (30 to 60 seconds the first time)…")"
   rm -f "$J/application.log" "$OPENMAC_ECRAN" "$PID.pret"
+  [ ! -d "$FEN" ] || find "$FEN" -maxdepth 1 -type f -delete # restes d'une session tuée, avant que le pont ne les lise
   export REPOS=${REPOS:-60}
   # écran macOS aussi grand que celui de Linux (une fenêtre macOS ne peut pas le dépasser) ; RESOLUTION=LxH pour l'imposer
   [ -z "$RESOLUTION" ] && e=$(timeout 5 tools/fenetres --ecran 2>/dev/null) && [ -n "$e" ] && export OPENMAC_RESOLUTION=$e OPENMAC_RESOLUTION_IMPOSEE=1

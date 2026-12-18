@@ -452,9 +452,16 @@ static void oublier_app(int i)
 
 static bool vivant(uint32_t pid)
 {
-    char c[64];
-    snprintf(c, sizeof c, "/proc/%u/task", pid);
-    return access(c, F_OK) == 0;
+    char c[300];
+    snprintf(c, sizeof c, "/proc/%u/stat", pid);
+    int fd = open(c, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    ssize_t n = read(fd, c, sizeof c - 1);
+    close(fd);
+    if (n <= 0) return false;
+    c[n] = 0;
+    const char *etat = strrchr(c, ')'); /* « pid (nom) état … » ; Z, X : fini, mais pas encore ramassé par son parent */
+    return etat && etat[1] && etat[2] != 'Z' && etat[2] != 'X';
 }
 
 static int chercher_apps(void)
@@ -1029,13 +1036,19 @@ static void kc_plan(void *d, struct wl_keyboard *k, uint32_t f, int32_t fd, uint
 static void kc_entre(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *f, struct wl_array *t) { }
 static void kc_sort(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *f) { }
 static void kc_touche(void *d, struct wl_keyboard *k, uint32_t s, uint32_t t, uint32_t c, uint32_t e) { }
-static const struct wl_keyboard_listener ecoute_kc = {.keymap = kc_plan, .enter = kc_entre, .leave = kc_sort, .key = kc_touche, .modifiers = k_mods};
+static const struct wl_keyboard_listener ecoute_kc = {.keymap = kc_plan, .enter = kc_entre, .leave = kc_sort, .key = kc_touche, .modifiers = k_mods, .repeat_info = k_rep};
+static uint32_t kc_capacites;
+static void kc_seat(void *d, struct wl_seat *s, uint32_t c) { kc_capacites = c; }
+static const struct wl_seat_listener ecoute_kc_seat = {kc_seat, s_nom};
 static int plan_clavier(void)
 {
     if (!(dpy = wl_display_connect(NULL))) return 1;
     wl_registry_add_listener(wl_display_get_registry(dpy), &ecoute_reg, NULL);
     wl_display_roundtrip(dpy);
     if (!seat) return 1;
+    wl_seat_add_listener(seat, &ecoute_kc_seat, NULL);
+    wl_display_roundtrip(dpy);
+    if (!(kc_capacites & WL_SEAT_CAPABILITY_KEYBOARD)) return 1; /* demande interdite sans clavier : Mutter 46 en meurt */
     wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &ecoute_kc, NULL);
     return wl_display_roundtrip(dpy) < 0;
 }

@@ -54,6 +54,11 @@ def image(app, taille):
     return i
 
 
+def rond_attente(**options):
+    """Rond qui tourne : Adw.Spinner n'existe que depuis libadwaita 1.6 (Ubuntu 24.04 a la 1.5)."""
+    return Adw.Spinner(**options) if hasattr(Adw, 'Spinner') else Gtk.Spinner(spinning=True, **options)
+
+
 class Tuile(Gtk.FlowBoxChild):
     def __init__(self, fen, app):
         super().__init__(focusable=False)
@@ -64,7 +69,7 @@ class Tuile(Gtk.FlowBoxChild):
             self.bouton.add_css_class('defaut')
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         o = Gtk.Overlay(child=image(app, 76), halign=Gtk.Align.CENTER)
-        self.tourne = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=40, height_request=40, visible=False)
+        self.tourne = rond_attente(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=40, height_request=40, visible=False)
         o.add_overlay(self.tourne)
         b.append(o)
         t = Gtk.Label(label=app.nom, ellipsize=Pango.EllipsizeMode.END, lines=2, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
@@ -155,7 +160,7 @@ class Fenetre(Adw.ApplicationWindow):
         t.append(self.titre)
         t.append(self.detail)
         e.append(t)
-        self.patience = Adw.Spinner(visible=False, width_request=24, height_request=24)
+        self.patience = rond_attente(visible=False, width_request=24, height_request=24)
         e.append(self.patience)
         self.b_bureau = Gtk.Button(label=T('Ouvrir le bureau', 'Open Desktop'), valign=Gtk.Align.CENTER, tooltip_text=T('Tout le bureau macOS, avec le Dock et le Finder, dans une seule fenêtre', 'The whole macOS desktop, with the Dock and the Finder, in a single window'))
         self.b_bureau.connect('clicked', lambda *_: self.commande(session.demarrer_bureau))
@@ -523,7 +528,7 @@ class Fenetre(Adw.ApplicationWindow):
 
     def attendre(self, texte):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=36, margin_bottom=36, margin_start=36, margin_end=36)
-        b.append(Adw.Spinner(width_request=48, height_request=48))
+        b.append(rond_attente(width_request=48, height_request=48))
         b.append(Gtk.Label(label=texte, wrap=True, justify=Gtk.Justification.CENTER))
         d = Adw.Dialog(child=b, can_close=False)
         d.present(self)
