@@ -92,8 +92,12 @@ manque=; for d in avx2 bmi1 bmi2 fma movbe; do grep -qwm1 "$d" /proc/cpuinfo || 
 IFS=.- read -r maj min _ < <(uname -r)
 if [ "$maj" -gt 5 ] || { [ "$maj" = 5 ] && [ "$min" -ge 11 ]; }; then ok "noyau Linux $maj.$min" "Linux kernel $maj.$min"; else rate "noyau Linux $maj.$min : il faut au moins 5.11" "Linux kernel $maj.$min: 5.11 at least is required"; grave=1; fi
 if unshare -Urm true 2>/dev/null; then ok "espaces de noms utilisateur" "user namespaces"
-else
-  rate "espaces de noms utilisateur refusés. Sur Ubuntu : sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0" "user namespaces are denied. On Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0"; grave=1
+elif [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" != 1 ]; then
+  rate "espaces de noms utilisateur refusés par ce système" "user namespaces are denied by this system"; grave=1
+elif "$ICI/scripts/ubuntu-apparmor.sh" --bloque; then
+  rate "Ubuntu bloque les espaces de noms utilisateur. Pour les autoriser à Tatin seulement, une fois pour toutes :" "Ubuntu blocks user namespaces. To allow them for Tatin only, once and for all:"
+  echo "      sudo bash $(printf %q "$ICI/scripts/ubuntu-apparmor.sh")"; grave=1
+else ok "espaces de noms utilisateur (autorisés à Tatin par AppArmor)" "user namespaces (allowed for Tatin by AppArmor)"
 fi
 [ -n "${WAYLAND_DISPLAY:-}" ] && ok "session Wayland" "Wayland session" || avis "pas de session Wayland ici : le mode fenêtres en a besoin" "no Wayland session here: window mode needs one"
 

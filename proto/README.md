@@ -999,3 +999,9 @@ Dépôt public cloné dans des conteneurs podman (Ubuntu 24.04, 26.04, Fedora 45
 - Restes d'une session tuée effacés avant le pont, et un programme « zombie » n'est plus pris pour une application ouverte.
 - `cmp` n'est pas toujours installé : le test du réseau s'en passe.
 Vu avec Sway (photo) et Mutter 46 (images régulières, bonnes tailles) sous Ubuntu 24.04, KWin 6.8 sous Fedora (fenêtres créées ; son écran virtuel ne rafraîchit pas, même avec weston-simple-shm). Non essayé : GNOME Shell et Plasma complets, restriction AppArmor d'Ubuntu (le noyau est celui de l'hôte), téléchargement complet de macOS, son, GPU.
+
+## Ubuntu : AppArmor et fichiers ouverts (18 décembre 2026)
+Essayé dans une machine virtuelle QEMU (image cloud Ubuntu 24.04, noyau 6.8, puis `ubuntu-desktop-minimal`), fichiers d'Apple prêtés en lecture seule par 9p : 39/39, avant et après redémarrage.
+- `scripts/ubuntu-apparmor.sh` : profil `/etc/apparmor.d/tatin` (`flags=(unconfined)` + `userns`, comme celui de Chrome) pour le chemin de `loader/openmac` seulement. Le programme appartient à l'utilisateur : un logiciel malveillant lancé sous son compte pourrait le remplacer et profiter de l'autorisation ; c'est moins large que de couper la protection avec `sysctl`. `--bloque` sert à `installer.sh` et à `tools/app.sh`. Ubuntu accepte `unshare` et refuse ensuite `setgroups` ou `uid_map`.
+- Limite de fichiers ouverts : 1024 sous Ubuntu, donc `SELF_FD` (3010) n'existait pas et aucun programme macOS ne pouvait en lancer un autre. `main.c` relève la limite ; `tests/run-all.sh` tourne désormais avec 1024.
+- GNOME Shell 46 : Launcher dans le menu, TextEdit, clavier, menu, copie vers Linux, déplacement, redimensionnement par le bord, fermeture. Dans le dock, les applications qui ne sont pas dans le menu Linux ont une icône générique.

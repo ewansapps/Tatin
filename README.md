@@ -33,8 +33,11 @@ internal files still use the name `openmac`.*
 ## Requirements
 
 - An x86_64 processor with AVX2 (Intel Haswell, AMD Zen, or newer) and Linux 5.11 or newer.
-- A Wayland session. Only Hyprland on CachyOS has been used day to day. The installer and the automatic
-  tests also pass in Ubuntu 24.04, Ubuntu 26.04 and Fedora 45 containers, but nothing has been tried on a real GNOME or KDE desktop.
+- A Wayland session. Only Hyprland on CachyOS has been used day to day. In an Ubuntu 24.04 virtual
+  machine with GNOME, the Launcher and TextEdit work (keyboard, mouse, menus, copying to Linux). The installer and the automatic tests
+  also pass in Ubuntu 26.04 and Fedora 45 containers. KDE Plasma hasn't been tried as a whole.
+- On Ubuntu, a permission to give once: `sudo bash scripts/ubuntu-apparmor.sh`. By default Ubuntu denies programs the user namespaces
+  that Tatin needs; this script allows them for Tatin's loader only (`--remove` to undo it).
 - macOS 26.7.2 (25G332), the only version tested. The script downloads it from Apple's servers (10 GB), or copies it from a
   partition where the Intel version is already installed. Copying requires [apfs-fuse](https://github.com/sgan81/apfs-fuse).
 - 30 GB of free space.

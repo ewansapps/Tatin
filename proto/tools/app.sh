@@ -48,6 +48,9 @@ if ! vivante && [ -z "$bureau" ]; then # bureau macOS complet déjà ouvert : l'
   if pgrep -u "$(id -u)" -f '^\./openmac ' >/dev/null; then
     dire "macOS" "$(T "Une session macOS « bureau » est déjà ouverte : ferme-la d'abord." "A macOS desktop session is already open: close it first.")"; exit 1
   fi
+  if ../scripts/ubuntu-apparmor.sh --bloque; then
+    dire "macOS" "$(T "Ubuntu bloque Tatin (son dossier a peut-être été déplacé). Lance dans un terminal :" "Ubuntu blocks Tatin (its folder may have been moved). Run this in a terminal:") sudo bash $(printf %q "$(realpath ../scripts/ubuntu-apparmor.sh)")"; exit 1
+  fi
   dire "$titre" "$(T "Démarrage de macOS en arrière-plan (30 à 60 secondes la première fois)…" "Starting macOS in the background (30 to 60 seconds the first time)…")"
   rm -f "$J/application.log" "$OPENMAC_ECRAN" "$PID.pret"
   [ ! -d "$FEN" ] || find "$FEN" -maxdepth 1 -type f -delete # restes d'une session tuée, avant que le pont ne les lise

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Batterie de non-régression : programmes de test et vrais outils Apple.
 # Usage : tests/run-all.sh [nombre de répétitions des tests de concurrence]
+ulimit -Sn 1024 # limite d'Ubuntu (CachyOS : un million) : le chargeur doit la relever lui-même
 cd "$(dirname "$0")/../loader" || exit 1
 R=../../apple-binaries/rootfs
 N=${1:-5}

@@ -23,6 +23,16 @@ static void write_file(const char *path, const char *data)
     close(fd);
 }
 
+/* Ubuntu accepte unshare mais refuse ensuite l'écriture de uid_map */
+static void refus_ubuntu(void)
+{
+    char c = 0;
+    int fd = open("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0 && read(fd, &c, 1) == 1 && c == '1')
+        fprintf(stderr, "[openmac] Ubuntu : sudo bash scripts/ubuntu-apparmor.sh\n");
+    if (fd >= 0) close(fd);
+}
+
 static void bind(const char *src, const char *root, const char *dst)
 {
     char target[4096];
@@ -110,10 +120,14 @@ void sandbox_enter(const char *root, const char *cryptex_host, const char *dyld_
 {
     uid_t uid = getuid();
     gid_t gid = getgid();
-    if (unshare(CLONE_NEWUSER | CLONE_NEWNS))
+    if (unshare(CLONE_NEWUSER | CLONE_NEWNS)) {
+        refus_ubuntu();
         DIE("espaces de noms utilisateur indisponibles\n");
+    }
     char map[64];
-    write_file("/proc/self/setgroups", "deny");
+    int essai = open("/proc/self/setgroups", O_WRONLY | O_CLOEXEC);
+    if (essai < 0 || write(essai, "deny", 4) != 4) refus_ubuntu();
+    if (essai >= 0) close(essai);
     snprintf(map, sizeof map, "%u %u 1\n", uid, uid);
     write_file("/proc/self/uid_map", map);
     snprintf(map, sizeof map, "%u %u 1\n", gid, gid);

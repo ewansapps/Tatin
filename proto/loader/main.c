@@ -18,6 +18,7 @@
  *   PROGRAMME : chemin macOS de l'exécutable
  */
 #include "common.h"
+#include <sys/resource.h>
 #include "accel.h"
 #include "sysctl_tab.h"
 #include "ipc.h"
@@ -122,6 +123,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-U")) as_root = true;
         else if (!strcmp(argv[i], "-K")) g_enfant = true; /* execve macOS (proc.c) : déjà dans la racine */
         else usage();
+    }
+    /* Ubuntu et d'autres : 1024 fichiers ouverts par défaut ; SELF_FD (proc.c) est plus haut, et une application en ouvre beaucoup */
+    struct rlimit rl;
+    if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < 1048576 && rl.rlim_cur < rl.rlim_max) {
+        rl.rlim_cur = rl.rlim_max < 1048576 ? rl.rlim_max : 1048576;
+        setrlimit(RLIMIT_NOFILE, &rl);
     }
     proc_self_open();
     sigset_t ss; /* execve depuis le gestionnaire SIGSYS : il y était bloqué */
