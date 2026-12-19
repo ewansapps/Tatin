@@ -10,7 +10,7 @@
 #define MAX_CMD 64
 
 enum { G_FENETRE = 1, G_POPUP = 2 };
-enum { F_CLE = 1, F_REDIM = 2, F_REDUITE = 4, F_PLEIN = 8, F_MENU = 16 };
+enum { F_CLE = 1, F_REDIM = 2, F_REDUITE = 4, F_PLEIN = 8, F_MENU = 16, F_FEUILLE = 32 };
 enum { CUR_FLECHE, CUR_TEXTE, CUR_MAIN, CUR_EO, CUR_NS, CUR_CROIX, CUR_PRISE, CUR_TIENT, CUR_INTERDIT };
 enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE };
 /* Presse-papiers, une lettre par type : texte, html, rtf, png. « linux-<n>.<lettre> » : de Linux vers macOS (C_PRESSE,

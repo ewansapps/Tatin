@@ -111,7 +111,7 @@ def assurer(nom):
             e = etats[cle] = subprocess.Popen(
                 ['./openmac', '-U', '-v', VERB, *c[1], '-r', '../../apple-binaries/rootfs', c[2],
                  '-NSAutomaticInlinePredictionEnabled', 'NO', '-NSNavLastRootDirectory', '/Users/mac/Documents', '-AppleLanguages', os.environ.get('MAC_LANGUES', '(en-US)'), '-AppleLocale', os.environ.get('MAC_LOCALE', 'en_US')],
-                cwd=ICI + '/../loader', stdout=log, stderr=log, env={**os.environ, 'OPENMAC_TRACE': os.environ.get('TRACE_SVC', ''), 'OPENMAC_TRACE_OBJ': '1' if os.environ.get('TRACE_SVC') else '', 'OPENMAC_SERVICES': ','.join(c[0]), 'OPENMAC_XPC_INSTANCE': inst, **({'OPENMAC_XPC': c[3]} if c[3:] else {}), **({'OPENMAC_OSLOG_TOUT': os.environ['TOUT_SVC']} if os.environ.get('TOUT_SVC') and nom == os.environ.get('TOUT_NOM') else {})})
+                cwd=ICI + '/../loader', stdout=log, stderr=log, env={**os.environ, 'OPENMAC_TRACE': os.environ.get('TRACE_SVC', ''), 'OPENMAC_TRACE_OBJ': '1' if os.environ.get('TRACE_SVC') else '', 'OPENMAC_SERVICES': ','.join(c[0]), 'OPENMAC_XPC_INSTANCE': inst, **({'OPENMAC_ENV_APP': 'OPENMAC_AUXILIAIRE=1' + GREFFE} if GREFFE and nom == PANNEAUX else {}), **({'OPENMAC_XPC': c[3]} if c[3:] else {}), **({'OPENMAC_OSLOG_TOUT': os.environ['TOUT_SVC']} if os.environ.get('TOUT_SVC') and nom == os.environ.get('TOUT_NOM') else {})})
     for _ in range(100):
         if publie(nom + ('#' + inst if inst else '')): return True
         if e.poll() is not None:
@@ -122,6 +122,8 @@ def assurer(nom):
 
 # FENETRES=1 (tools/app.sh) : module chargé dans chaque application, qui montre ses fenêtres une à une à Linux
 GREFFE = '\nDYLD_INSERT_LIBRARIES=/opt/openmac/fenetres.dylib' if os.environ.get('FENETRES') == '1' else ''
+# Ouvrir et Enregistrer vivent dans leur propre programme : le module y montre leurs menus
+PANNEAUX = 'com.apple.appkit.xpc.openAndSavePanelService'
 
 def lancer_app(prog, label, bundle):
     """Application demandée par runningboardd (clic dans le Dock…) : son pid, ou 0."""

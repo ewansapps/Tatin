@@ -44,6 +44,7 @@ struct app {
     struct fen f[MAX_FEN];
     uint32_t n, actif, curseur;
     uint64_t tour;
+    bool aux;                        /* programme des panneaux Ouvrir et Enregistrer : seulement des menus */
     bool eu_fenetre, mode_barre, a_barre; /* mode_barre : les menus ouverts viennent de la barre */
     double barre_jusqua;
     double vide_depuis;
@@ -58,13 +59,14 @@ struct vue {
     uint32_t id, genre;
     struct fen f;
     struct vue *parent;
+    struct wl_subsurface *sub;       /* feuille : partie de la fenêtre parente, au lieu d'un popup */
     struct wl_surface *s;
     struct xdg_surface *xs;
     struct xdg_toplevel *tl;
     struct xdg_popup *pop;
     struct zxdg_toplevel_decoration_v1 *deco;
     struct wl_callback *rappel;
-    bool configuree, vivante, a_dessiner, plein;
+    bool configuree, vivante, a_dessiner, plein, reduite;
     int l, h;                        /* taille des tampons */
     struct tampon t[3];
     void *zone; size_t zone_t;
@@ -80,6 +82,7 @@ struct vue {
 
 static struct wl_display *dpy;
 static struct wl_compositor *comp;
+static struct wl_subcompositor *souscomp;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
 static struct wl_seat *seat;
@@ -276,7 +279,7 @@ static void dessiner(struct vue *v)
     v->seq = v->f.seq; v->barre_seq = v->a->barre_seq; v->a_dessiner = false;
     v->rappel = wl_surface_frame(v->s);
     wl_callback_add_listener(v->rappel, &ecoute_image, v);
-    xdg_surface_set_window_geometry(v->xs, 0, 0, v->l, v->h);
+    if (v->xs) xdg_surface_set_window_geometry(v->xs, 0, 0, v->l, v->h);
     wl_surface_attach(v->s, t->b, 0, 0);
     wl_surface_damage_buffer(v->s, 0, 0, v->l, v->h);
     wl_surface_commit(v->s);
@@ -324,7 +327,8 @@ static void fermer_vue(struct vue *v)
     if (v->deco) zxdg_toplevel_decoration_v1_destroy(v->deco);
     if (v->pop) xdg_popup_destroy(v->pop);
     if (v->tl) xdg_toplevel_destroy(v->tl);
-    xdg_surface_destroy(v->xs);
+    if (v->xs) xdg_surface_destroy(v->xs);
+    if (v->sub) wl_subsurface_destroy(v->sub);
     wl_surface_destroy(v->s);
     jeter_tampons(v);
     if (v->px) munmap(v->px, v->px_t);
@@ -349,6 +353,7 @@ static struct vue *porteuse(struct app *a, const struct fen *f)
         for (uint32_t i = 0; i < a->n; i++) if (a->f[i].id == p) suite = a->f[i].parent;
         p = suite;
     }
+    if (a->aux) return racine(sous) ? racine(sous) : racine(focus); /* le menu s'ouvre là où l'on clique */
     if (racine(sous) && racine(sous)->a == a) return racine(sous);
     if (racine(focus) && racine(focus)->a == a) return racine(focus);
     struct vue *r = NULL;
@@ -361,6 +366,13 @@ static void place_popup(struct app *a, const struct vue *p, const struct fen *f,
 {
     if ((f->etat & F_MENU) && a->mode_barre) { *x = f->x - p->defil; *y = f->y; } /* menu de la barre */
     else { *x = f->x - p->f.x; *y = f->y - p->f.y + hb(p); }
+}
+
+/* Feuille (« Enregistrer ? ») tenant dans sa fenêtre : KDE garde les popups au-dessus de toutes les fenêtres, même
+ * d'autres applications ; une sous-surface reste avec la sienne. Trop grande, elle reste un popup (elle serait coupée). */
+static bool tient(const struct vue *p, const struct fen *f, int x, int y)
+{
+    return souscomp && (f->etat & F_FEUILLE) && p->configuree && x >= 0 && y >= 0 && x + f->w <= p->f.w && y + f->h <= p->f.h + hb(p);
 }
 
 static struct vue *creer_vue(struct app *a, const struct fen *f)
@@ -378,12 +390,28 @@ static struct vue *creer_vue(struct app *a, const struct fen *f)
     v->a = a; v->id = f->id; v->genre = genre; v->f = *f; v->parent = par;
     v->s = wl_compositor_create_surface(comp);
     wl_surface_set_user_data(v->s, v);
+    if (par) {
+        place_popup(a, par, f, &v->px_x, &v->px_y);
+        if (tient(par, f, v->px_x, v->px_y)) {
+            v->sub = wl_subcompositor_get_subsurface(souscomp, v->s, par->s);
+            wl_subsurface_set_position(v->sub, v->px_x, v->px_y);
+            wl_subsurface_set_desync(v->sub);
+            wl_surface_commit(par->s); /* la position suit l'état du parent */
+            v->configuree = v->a_dessiner = true;
+            vues[place] = v;
+            DIRE("feuille %u dans %u : %d,%d %dx%d\n", v->id, par->id, v->px_x, v->px_y, f->w, f->h);
+            return v;
+        }
+    }
     v->xs = xdg_wm_base_get_xdg_surface(wm, v->s);
     xdg_surface_add_listener(v->xs, &ecoute_surface, v);
     if (genre == G_FENETRE) {
         v->tl = xdg_surface_get_toplevel(v->xs);
         xdg_toplevel_add_listener(v->tl, &ecoute_tl, v);
-        xdg_toplevel_set_app_id(v->tl, a->p->ident[0] ? a->p->ident : "openmac");
+        /* le nom du fichier .desktop (launcher/catalogue.py) : certains bureaux, dont KDE, ne cherchent l'icône que par lui */
+        char ident[160];
+        snprintf(ident, sizeof ident, "openmac%s%s", a->p->ident[0] ? "-" : "", a->p->ident);
+        xdg_toplevel_set_app_id(v->tl, ident);
         if (decos) {
             v->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(decos, v->tl);
             zxdg_toplevel_decoration_v1_set_mode(v->deco, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
@@ -391,7 +419,6 @@ static struct vue *creer_vue(struct app *a, const struct fen *f)
         v->minl = -1;
     } else {
         struct xdg_positioner *q = xdg_wm_base_create_positioner(wm);
-        place_popup(a, par, f, &v->px_x, &v->px_y);
         xdg_positioner_set_size(q, f->w, f->h);
         xdg_positioner_set_anchor_rect(q, 0, 0, 1, 1);
         xdg_positioner_set_anchor(q, XDG_POSITIONER_ANCHOR_TOP_LEFT);
@@ -423,7 +450,9 @@ static void maj_toplevel(struct vue *v)
         v->plein = plein;
         if (plein) xdg_toplevel_set_fullscreen(v->tl, NULL); else xdg_toplevel_unset_fullscreen(v->tl);
     }
-    if (f->etat & F_REDUITE) xdg_toplevel_set_minimized(v->tl);
+    bool reduite = f->etat & F_REDUITE; /* une seule demande : la fenêtre peut être rouverte aussitôt */
+    if (reduite && !v->reduite) xdg_toplevel_set_minimized(v->tl);
+    v->reduite = reduite;
 }
 
 /* ---------------- applications ---------------- */
@@ -471,7 +500,8 @@ static int chercher_apps(void)
     while (d && (e = readdir(d))) {
         char *fin;
         unsigned long pid = strtoul(e->d_name, &fin, 10);
-        if (!pid || strcmp(fin, ".app")) continue;
+        bool aux = !strcmp(fin, ".aux");
+        if (!pid || (strcmp(fin, ".app") && !aux)) continue;
         int libre = -1;
         bool connu = false;
         for (int i = 0; i < MAX_APP; i++) { if (!apps[i]) { if (libre < 0) libre = i; } else if (apps[i]->pid == pid) connu = true; }
@@ -487,13 +517,13 @@ static int chercher_apps(void)
         if (p == MAP_FAILED) continue;
         if (p->magic != PARTAGE_MAGIC || p->version != PARTAGE_VERSION) { munmap(p, sizeof *p); continue; }
         struct app *a = calloc(1, sizeof *a);
-        a->pid = (uint32_t)pid; a->p = p; a->tour = (uint64_t)-1;
+        a->pid = (uint32_t)pid; a->p = p; a->aux = aux; a->tour = (uint64_t)-1;
         apps[libre] = a;
         DIRE("application %lu : %s (%s)\n", pid, p->nom, p->ident);
     }
     if (d) closedir(d);
     int n = 0;
-    for (int i = 0; i < MAX_APP; i++) if (apps[i]) { if (!vivant(apps[i]->pid) || apps[i]->p->magic != PARTAGE_MAGIC) oublier_app(i); else n++; }
+    for (int i = 0; i < MAX_APP; i++) if (apps[i]) { if (!vivant(apps[i]->pid) || apps[i]->p->magic != PARTAGE_MAGIC) oublier_app(i); else n += !apps[i]->aux; }
     return n;
 }
 
@@ -555,7 +585,13 @@ static void maj_app(struct app *a)
             if (v && v->genre == G_POPUP) {
                 int x, y;
                 place_popup(a, v->parent, f, &x, &y);
-                if (x != v->px_x || y != v->px_y || (int)f->w != v->f.w || f->h != v->f.h) { fermer_vue(v); v = NULL; }
+                if (v->sub && tient(v->parent, f, x, y)) {
+                    if (x != v->px_x || y != v->px_y) {
+                        wl_subsurface_set_position(v->sub, x, y);
+                        wl_surface_commit(v->parent->s);
+                        v->px_x = x; v->px_y = y;
+                    }
+                } else if (x != v->px_x || y != v->px_y || (int)f->w != v->f.w || f->h != v->f.h) { fermer_vue(v); v = NULL; }
             }
             if (!f->seq) { if (v) v->vivante = true; continue; } /* pas encore d'image */
             if (!v) {
@@ -961,6 +997,7 @@ static const struct xdg_wm_base_listener ecoute_wm = {ping};
 static uint32_t mini(uint32_t a, uint32_t b) { return a < b ? a : b; }
 static void objet(void *d, struct wl_registry *r, uint32_t nom, const char *i, uint32_t v)
 {
+    if (!strcmp(i, "wl_subcompositor")) souscomp = wl_registry_bind(r, nom, &wl_subcompositor_interface, 1);
     if (!strcmp(i, "wl_compositor")) comp = wl_registry_bind(r, nom, &wl_compositor_interface, mini(v, 4));
     else if (!strcmp(i, "wl_shm")) shm = wl_registry_bind(r, nom, &wl_shm_interface, 1);
     else if (!strcmp(i, "xdg_wm_base")) { wm = wl_registry_bind(r, nom, &xdg_wm_base_interface, mini(v, 3)); xdg_wm_base_add_listener(wm, &ecoute_wm, NULL); }

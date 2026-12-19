@@ -33,8 +33,9 @@ gardent le nom `openmac`.*
 
 - Un processeur x86_64 avec AVX2 (Intel Haswell, AMD Zen, ou plus récent) et Linux 5.11 ou plus récent.
 - Une session Wayland. Au quotidien, seul Hyprland sous CachyOS a été essayé. Dans une machine virtuelle
-  Ubuntu 24.04 avec GNOME, le Launcher et TextEdit marchent (clavier, souris, menus, copie vers Linux). L'installation et les tests
-  automatiques passent aussi dans des conteneurs Ubuntu 26.04 et Fedora 45. KDE Plasma n'a pas été essayé en entier.
+  Ubuntu 24.04 avec GNOME et une autre Ubuntu 26.04 avec KDE Plasma 6.6, le Launcher et TextEdit marchent (clavier, souris, menus,
+  copie vers Linux). L'installation et les tests automatiques passent aussi dans un conteneur Fedora 45. Avec une échelle d'affichage
+  fractionnaire (125 %…), les applications ont la bonne taille mais sont un peu floues.
 - Sous Ubuntu, une autorisation à donner une seule fois : `sudo bash scripts/ubuntu-apparmor.sh`. Ubuntu interdit par défaut aux
   programmes les « espaces de noms utilisateur », dont Tatin a besoin ; ce script les autorise pour le seul chargeur de Tatin
   (`--retirer` pour annuler).

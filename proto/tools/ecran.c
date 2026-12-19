@@ -94,6 +94,7 @@ int main(int argc, char **argv)
     const uint8_t *m = mmap(NULL, TAILLE, PROT_READ, MAP_SHARED, fd, 0);
     if (m == MAP_FAILED) { perror("mmap"); return 1; }
 
+    SDL_SetAppMetadata("Tatin", NULL, "org.openmac.Launcher"); /* icône du Launcher dans les docks */
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "SDL : %s\n", SDL_GetError()); return 1; }
     SDL_Window *win = NULL;
     SDL_Renderer *ren = NULL;

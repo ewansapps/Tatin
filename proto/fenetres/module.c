@@ -36,6 +36,8 @@ static int (*cid)(void);
 static CFArrayRef (*capturer)(int, uint32_t *, int, uint32_t);
 static CFArrayRef (*lister)(uint32_t, uint32_t);
 static dispatch_queue_t principale;
+static int auxiliaire; /* programme des panneaux Ouvrir et Enregistrer : leur contenu est déjà dans la fenêtre de
+                        * l'application ; seuls ses menus, qui lui appartiennent, sont à montrer (fichier « .aux ») */
 
 /* ce que seul AppKit sait d'une fenêtre, relevé sur le fil principal */
 struct info { uint32_t id, parent, etat, titree, fermable; long niveau; int minw, minh, maxw, maxh; char titre[160]; };
@@ -89,8 +91,13 @@ static void proposer_ouverture(id app, int fenetres)
     if (M1(B, cible, "respondsToSelector:", SEL, sel_registerName("documents")) && M0(long, M0(id, cible, "documents"), "count")) return;
     ((void (*)(id, SEL, SEL, id, double))objc_msgSend)(cible, sel_registerName("performSelector:withObject:afterDelay:"), ouvrir, 0, 0.);
 }
+/* Bouton jaune, Cmd+M : pas de Dock ici, c'est le bureau Linux qui réduit. macOS ne réduit donc rien : une fenêtre
+ * réduite quitterait la liste des fenêtres visibles avant que le pont ne soit prévenu. */
+static struct { uint32_t id; double date; } reduite;
+static void reduire(id w, SEL s, id x) { reduite.id = (uint32_t)M0(long, w, "windowNumber"); reduite.date = ms(); }
 static void relever(void *x)
 {
+    if (auxiliaire) { releve_en_cours = 0; return; }
     void *pool = objc_autoreleasePoolPush();
     id app = M0(id, objc_getClass("NSApplication"), "sharedApplication"), ws = M0(id, app, "windows");
     struct info t[MAX_FEN];
@@ -110,14 +117,12 @@ static void relever(void *x)
         if (style & 8) f->etat |= F_REDIM;
         if (style & (1 << 14)) f->etat |= F_PLEIN;
         if (M0(B, w, "isKeyWindow")) f->etat |= F_CLE;
-        if (mini) { /* pas de Dock ici : on la rouvre aussitôt et Wayland est prévenu */
-            f->etat |= F_REDUITE;
-            M1(void, w, "deminiaturize:", id, 0);
-        }
+        if (f->id == reduite.id && ms() - reduite.date < 700) f->etat |= F_REDUITE; /* le temps d'au moins un relevé */
+        if (mini) M1(void, w, "deminiaturize:", id, 0); /* réduite par un autre chemin */
         id p = M0(id, w, "sheetParent");
         if (!p) p = M0(id, w, "parentWindow");
         if (p) f->parent = (uint32_t)M0(long, p, "windowNumber");
-        if (M0(id, w, "sheetParent")) f->titree = 0; /* feuille : posée sur sa fenêtre */
+        if (M0(id, w, "sheetParent")) { f->titree = 0; f->etat |= F_FEUILLE; } /* posée sur sa fenêtre */
         CGRect c = cadre(w);
         /* toujours entière dans l'écran invisible : ce qui dépasse ne serait pas capturé */
         if (f->titree && !(f->etat & F_PLEIN) && !M0(unsigned long, objc_getClass("NSEvent"), "pressedMouseButtons")) {
@@ -403,7 +408,7 @@ static void partir(void)
     char c[200];
     if (P) P->magic = 0;
     for (int i = 0; i < MAX_FEN; i++) if (imgs[i].id) oublier_px(&imgs[i]);
-    snprintf(c, sizeof c, DOSSIER "/%d.app", getpid());
+    snprintf(c, sizeof c, DOSSIER "/%d.%s", getpid(), auxiliaire ? "aux" : "app");
     unlink(c);
 }
 
@@ -444,7 +449,7 @@ static void commencer(void *x)
 {
     void *pool = objc_autoreleasePoolPush();
     char c[200], tmp[220];
-    snprintf(c, sizeof c, DOSSIER "/%d.app", getpid());
+    snprintf(c, sizeof c, DOSSIER "/%d.%s", getpid(), auxiliaire ? "aux" : "app");
     snprintf(tmp, sizeof tmp, "%s.tmp", c);
     int fd = open(tmp, O_RDWR | O_CREAT | O_TRUNC, 0600);
     if (fd < 0 || ftruncate(fd, sizeof(struct partage))) { fprintf(stderr, "fenetres : %s inutilisable\n", tmp); return; }
@@ -455,10 +460,13 @@ static void commencer(void *x)
     id ra = M0(id, objc_getClass("NSRunningApplication"), "currentApplication"), nom = M0(id, ra, "localizedName"), bi = M0(id, ra, "bundleIdentifier");
     if (nom) strlcpy(P->nom, M0(const char *, nom, "UTF8String"), sizeof P->nom);
     if (bi) strlcpy(P->ident, M0(const char *, bi, "UTF8String"), sizeof P->ident);
+    void *(*methode)(id, SEL) = dlsym(RTLD_DEFAULT, "class_getInstanceMethod"), *(*poser)(void *, void *) = dlsym(RTLD_DEFAULT, "method_setImplementation");
+    void *mini = methode && poser && !auxiliaire ? methode(objc_getClass("NSWindow"), sel_registerName("miniaturize:")) : 0;
+    if (mini) poser(mini, (void *)reduire);
     P->magic = PARTAGE_MAGIC;
     rename(tmp, c);
     atexit(partir);
-    echelle_un();
+    if (!auxiliaire) echelle_un();
     relever(0);
     pthread_t t;
     pthread_create(&t, 0, service, 0);
@@ -468,6 +476,7 @@ static void commencer(void *x)
 
 __attribute__((constructor)) static void debut(void)
 {
+    auxiliaire = getenv("OPENMAC_AUXILIAIRE") != 0;
     unsetenv("DYLD_INSERT_LIBRARIES"); /* pas dans les programmes que lancera l'application */
     if (access(DOSSIER, W_OK)) return;
     cid = dlsym(RTLD_DEFAULT, "SLSMainConnectionID");

@@ -101,7 +101,7 @@ GenericName[fr]=Application macOS
 Keywords=macOS;Apple;{ligne(self.chemin.stem).replace(";", " ")};
 Exec=env ICONE={icone} {lance} --fichiers {guillemets(self.chemin_mac)} %F
 Icon={icone}
-StartupWMClass={ligne(self.ident)}
+StartupWMClass={ligne(self.cle)}
 Categories={genre};
 Terminal=false
 StartupNotify=false
@@ -192,7 +192,7 @@ def completer():
     apps = lister()
     if not apps: # fichiers d'Apple absents : ne rien conclure
         return False
-    neuves = [a for a in apps if not a.entree.exists()]
+    neuves = [a for a in apps if not a._entree_a(f'StartupWMClass={ligne(a.cle)}')] # absente, ou d'une version précédente
     for a in neuves:
         a.regler()
     connues, perdues = {a.cle for a in apps}, 0
