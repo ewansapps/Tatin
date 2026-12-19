@@ -33,6 +33,7 @@ static CGRect cadre(id w) { CGRect f; ((void (*)(CGRect *, id, SEL))objc_msgSend
 
 static struct partage *P;
 static int (*cid)(void);
+static int (*pointeur_visible)(void), (*pointeur_cacher)(CGDirectDisplayID);
 static CFArrayRef (*capturer)(int, uint32_t *, int, uint32_t);
 static CFArrayRef (*lister)(uint32_t, uint32_t);
 static dispatch_queue_t principale;
@@ -335,6 +336,7 @@ static void publier(void)
     uint32_t act = a_actif, cur = a_curseur;
     pthread_mutex_unlock(&verrou);
     for (int i = 0; i < MAX_FEN; i++) imgs[i].garde = 0;
+    if (act && pointeur_visible && pointeur_cacher && pointeur_visible()) pointeur_cacher(CGMainDisplayID()); /* un menu qui s'ouvre le remontre */
     double t0 = ms();
     for (CFIndex q = 0; q < CFArrayGetCount(l) && k < MAX_FEN; q++) {
         CFDictionaryRef d = CFArrayGetValueAtIndex(l, q), b = CFDictionaryGetValue(d, CFSTR("kCGWindowBounds"));
@@ -449,6 +451,18 @@ static void regler_echelle(void)
     CFRelease(m);
 }
 
+/* La barre des menus est découpée dans l'écran de macOS, où WindowServer dessine son pointeur : il doublerait celui de
+ * Linux, avec un léger retard. On le cache, même quand l'application n'est pas devant. La forme voulue (texte, main…)
+ * reste connue : forme_curseur. */
+static void cacher_pointeur(void)
+{
+    int (*propriete)(int, int, CFStringRef, CFTypeRef) = dlsym(RTLD_DEFAULT, "CGSSetConnectionProperty");
+    if (propriete) propriete(cid(), cid(), CFSTR("SetsCursorInBackground"), kCFBooleanTrue);
+    pointeur_cacher = dlsym(RTLD_DEFAULT, "CGDisplayHideCursor");
+    pointeur_visible = dlsym(RTLD_DEFAULT, "CGCursorIsVisible");
+    if (pointeur_cacher) pointeur_cacher(CGMainDisplayID());
+}
+
 static void commencer(void *x)
 {
     void *pool = objc_autoreleasePoolPush();
@@ -471,6 +485,7 @@ static void commencer(void *x)
     rename(tmp, c);
     atexit(partir);
     if (!auxiliaire) regler_echelle();
+    if (!auxiliaire) cacher_pointeur();
     relever(0);
     pthread_t t;
     pthread_create(&t, 0, service, 0);

@@ -128,6 +128,27 @@ static bool garder_recale(const char *nom, const struct mapping_slide *m)
 uint64_t g_rw_regions[64][2];
 int g_n_rw_regions;
 
+/* Trous entre les morceaux du cache : dyld considère que toute adresse de cette zone appartient au cache. Une bibliothèque
+ * que Linux y placerait (quand l'espace du dessus est plein) serait introuvable : WindowServer en mourait. On les réserve. */
+static uint64_t morceaux[512][2];
+static int n_morceaux;
+static void noter_morceau(uint64_t debut, uint64_t taille)
+{
+    if (n_morceaux >= 512) return;
+    int i = n_morceaux++;
+    for (; i && morceaux[i - 1][0] > debut; i--) memcpy(morceaux[i], morceaux[i - 1], sizeof morceaux[i]);
+    morceaux[i][0] = debut;
+    morceaux[i][1] = (debut + taille + 0xfff) & ~0xfffull;
+}
+static void boucher_trous(void)
+{
+    for (int i = 1; i < n_morceaux && n_morceaux < 512; i++) {
+        uint64_t a = morceaux[i - 1][1], b = morceaux[i][0];
+        if (b > a && mmap((void *)a, b - a, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) != (void *)a)
+            LOG(1, "cache : trou %#lx-%#lx non réservé\n", a, b);
+    }
+}
+
 static void map_one(const char *path, struct dsc_info *out, bool is_main)
 {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -163,6 +184,7 @@ static void map_one(const char *path, struct dsc_info *out, bool is_main)
             if (garder_recale(recale, &m)) projeter_recale(recale, &m, prot, true);
         }
 projetee:
+        noter_morceau(m.address, m.size);
         if ((prot & PROT_WRITE) && g_n_rw_regions < 64) {
             g_rw_regions[g_n_rw_regions][0] = m.address;
             g_rw_regions[g_n_rw_regions][1] = m.size;
@@ -207,6 +229,7 @@ static void map_dynamic_data(const char *path, struct dsc_info *out)
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (p != (void *)(out->base + off))
         DIE("mmap des données dynamiques du cache impossible\n");
+    noter_morceau(out->base + off, size);
     struct stat st;
     stat(path, &st);
     /* Disposition v3 (DyldSharedCache::DynamicRegion, dyld open source) :
@@ -251,6 +274,7 @@ void dsc_map(const char *main_cache_path, struct dsc_info *out)
             break;
         map_one(sub, out, false);
     }
+    boucher_trous();
     find_dyld(out);
     LOG(1, "cache mappé à %#lx, dyld %#lx entrée %#lx\n", out->base, out->dyld_mh, out->dyld_entry);
 }

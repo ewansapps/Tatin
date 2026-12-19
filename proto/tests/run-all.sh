@@ -33,6 +33,7 @@ check minuteurmural "minuteurmural : ok"     /opt/tests/minuteurmural
 check politiquefil "timeshare 1"             /opt/tests/politiquefil
 check memoirelibre "host_statistics -> 0"    /opt/tests/memoirelibre
 check eventlink    "eventlink : ok"          /opt/tests/eventlink
+check trous        "trous : ok"             /opt/tests/trous
 # pont Mach entre deux processus : serveur en arrière-plan, puis client
 pont_out=$(mktemp)
 timeout 20 ./openmac -r $R /opt/tests/pont serveur >"$pont_out" 2>&1 &

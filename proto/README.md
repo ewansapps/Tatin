@@ -1013,7 +1013,7 @@ Essayé dans une machine virtuelle QEMU (Ubuntu 26.04, noyau 7.0, Plasma 6.6.7, 
 - Menus des panneaux Ouvrir et Enregistrer (format, dossier) : invisibles partout, car ils appartiennent à `openAndSavePanelService`. Le module y est chargé aussi (`OPENMAC_AUXILIAIRE`, fichier `<pid>.aux`) et ne montre que ses menus.
 - Icônes : la vue d'ensemble de KWin ne cherche le fichier .desktop que par son nom, d'où le nouvel `app_id`.
 
-Feuilles vérifiées aussi sous Hyprland 0.53. À surveiller : un plantage de WindowServer, vu une fois sur une dizaine de démarrages et non reproduit (`imp_implementationWithBlock` -> `getsegmentdata(NULL)` : `libobjc-trampolines.dylib` n'a pas pu être chargée).
+Feuilles vérifiées aussi sous Hyprland 0.53. Un plantage de WindowServer, vu une fois, est expliqué et corrigé plus bas.
 
 ## Écran Linux agrandi : Retina (19 décembre 2026)
 À 125 % ou 200 %, les fenêtres étaient floues : macOS dessinait un pixel par point et Linux agrandissait l'image.
@@ -1023,3 +1023,7 @@ Feuilles vérifiées aussi sous Hyprland 0.53. À surveiller : un plantage de Wi
 - En mode fenêtres, un changement de mode n'est plus retenu pour le bureau complet.
 
 Essayé : Plasma 6.6 à 125 % et 200 % (démarrage et changement en cours de route) et à 100 % ; sans fenêtre, 5120x2880 avec la carte graphique. Limites : l'échelle est lue au démarrage de macOS ; l'écran macOS a au moins 1024x768 points ; le bureau complet (`bureau.sh`) reste à l'échelle 1.
+
+## Trous du cache dyld, pointeur (19 décembre 2026)
+- **Plantage rare de WindowServer** (tout macOS se fermait) : dyld considère que toute adresse entre le début et la fin du cache lui appartient. Or le cache laisse une vingtaine de trous, et Linux y plaçait des projections une fois plein l'espace au-dessus (environ 2 Go libres dans WindowServer). Une bibliothèque tombée là était chargée mais introuvable (`dyld_image_header_containing_address` -> NULL). `dsc.c` réserve maintenant ces trous (`boucher_trous`). Reproduit à l'identique, puis gardé dans les tests (`tests/trous.c`). Cela pouvait toucher n'importe quel programme gourmand en adresses.
+- **Pointeur en double dans la barre des menus** : la barre est découpée dans l'écran de macOS, où WindowServer dessinait son pointeur, un peu en retard sur celui de Linux. `module.c` le cache (`CGDisplayHideCursor`, avec la propriété `SetsCursorInBackground`), et de nouveau quand un menu le remontre. La forme du pointeur suit toujours. Le bureau complet garde le sien.
