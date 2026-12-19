@@ -125,15 +125,18 @@ const void *accel_surface_pixels(uint32_t id, int *w, int *h, uint32_t *rowbytes
  * d'images}, puis les pixels BGRA : trois tampons employés à tour de rôle,
  * pour que le lecteur ne voie jamais une image en cours de copie. */
 /* trois images d'avance jusqu'en 2560x1440, une seule en 4K */
-#define ECRAN_TAILLE (64ull + 3ull * 2560u * 1440u * 4u)
+static size_t ecran_taille = 64ull + 3ull * 2560u * 1440u * 4u;
 static uint8_t *ecran;
 
 void ecran_init(const char *path)
 {
     if (!path || !*path) return;
+    unsigned l, h_; /* Retina : plus grand que la 4K */
+    const char *res = getenv("OPENMAC_RESOLUTION");
+    if (res && sscanf(res, "%ux%u", &l, &h_) == 2 && l <= 6144 && h_ <= 3456 && 64 + (size_t)l * h_ * 4 > ecran_taille) ecran_taille = 64 + (size_t)l * h_ * 4;
     int fd = open(path, O_RDWR | O_CREAT, 0644);
-    if (fd < 0 || ftruncate(fd, ECRAN_TAILLE)) { LOG(0, "écran : %s inutilisable\n", path); if (fd >= 0) close(fd); return; }
-    void *m = mmap(NULL, ECRAN_TAILLE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (fd < 0 || ftruncate(fd, ecran_taille)) { LOG(0, "écran : %s inutilisable\n", path); if (fd >= 0) close(fd); return; }
+    void *m = mmap(NULL, ecran_taille, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     if (m == MAP_FAILED) return;
     ecran = m;
@@ -164,14 +167,14 @@ static void ecran_publier(struct surface *f)
         toile_w = w; toile_h = h;
     }
     const uint8_t *px = (const uint8_t *)surface_memory(f, &rb);
-    if (toile && px && 64 + n <= ECRAN_TAILLE) {
+    if (toile && px && 64 + n <= ecran_taille) {
         int x0 = f->x < 0 ? 0 : f->x, x1 = f->x + f->w > w ? w : f->x + f->w;
         for (int y = 0; y < f->h; y++)
             if (f->y + y >= 0 && f->y + y < h && x1 > x0)
                 memcpy(toile + (size_t)(f->y + y) * orb + (size_t)x0 * 4, px + (size_t)y * rb + (size_t)(x0 - f->x) * 4,
                        (size_t)(x1 - x0) * 4);
         static uint32_t tampon;
-        uint32_t nt = 64 + 3 * n <= ECRAN_TAILLE ? 3 : 1;
+        uint32_t nt = 64 + 3 * n <= ecran_taille ? 3 : 1;
         tampon = (tampon + 1) % nt;
         memcpy(ecran + 64 + tampon * n, toile, n);
         uint32_t d[4] = {(uint32_t)w, (uint32_t)h, (uint32_t)orb, (uint32_t)(64 + tampon * n)};
@@ -191,10 +194,10 @@ static void ecran_publier_vram(void)
     uint32_t rb;
     const uint8_t *px = fb_vram(&w, &h, &rb);
     size_t n = px ? (size_t)rb * (size_t)h : 0;
-    if (!ecran || !px || 64 + n > ECRAN_TAILLE) return;
+    if (!ecran || !px || 64 + n > ecran_taille) return;
     static uint32_t tampon;
     static size_t vu;
-    uint32_t nt = 64 + 3 * n <= ECRAN_TAILLE ? 3 : 1;
+    uint32_t nt = 64 + 3 * n <= ecran_taille ? 3 : 1;
     if (vu == n && !memcmp(ecran + 64 + tampon * n, px, n)) return; /* rien de neuf */
     uint32_t t = vu == n ? (tampon + 1) % nt : 0;
     uint8_t *dst = ecran + 64 + t * n;
@@ -257,9 +260,9 @@ static void montre_surface(uint32_t id)
     else { static int n; k = n++ % 16; vues[k].id = id; }
     vues[k].graine = g;
     size_t orb = (size_t)w * 4, n = orb * h;
-    if (!px || 64 + n > ECRAN_TAILLE) return;
+    if (!px || 64 + n > ecran_taille) return;
     static uint32_t tampon;
-    tampon = (tampon + 1) % (64 + 3 * n <= ECRAN_TAILLE ? 3 : 1);
+    tampon = (tampon + 1) % (64 + 3 * n <= ecran_taille ? 3 : 1);
     uint8_t *dst = ecran + 64 + tampon * n;
     for (uint32_t y = 0; y < h; y++) memcpy(dst + y * orb, px + (size_t)y * bpr, orb);
     uint32_t e[4] = {w, h, (uint32_t)orb, (uint32_t)(64 + tampon * n)};

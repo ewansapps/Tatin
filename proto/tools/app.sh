@@ -57,7 +57,10 @@ if ! vivante && [ -z "$bureau" ]; then # bureau macOS complet déjà ouvert : l'
   [ ! -d "$FEN" ] || find "$FEN" -maxdepth 1 -type f -delete # restes d'une session tuée, avant que le pont ne les lise
   export REPOS=${REPOS:-60}
   # écran macOS aussi grand que celui de Linux (une fenêtre macOS ne peut pas le dépasser) ; RESOLUTION=LxH pour l'imposer
-  [ -z "$RESOLUTION" ] && e=$(timeout 5 tools/fenetres --ecran 2>/dev/null) && [ -n "$e" ] && export OPENMAC_RESOLUTION=$e OPENMAC_RESOLUTION_IMPOSEE=1
+  # écran de Linux agrandi (125 %…) : macOS en Retina (échelle 2), avec deux fois plus de pixels ; RETINA=0 pour s'en passer
+  if [ -z "$RESOLUTION" ] && e=$(timeout 5 tools/fenetres --ecran $RETINA 2>/dev/null) && [ -n "$e" ]; then
+    export OPENMAC_RESOLUTION=${e% *} OPENMAC_ECHELLE=${e#* } OPENMAC_RESOLUTION_IMPOSEE=1
+  fi
   setsid bash -c '
     P=$1; echo $$ >"$P"
     SANS_FENETRE=1 setsid tools/bureau.sh -t 864000 >"$2" 2>&1 & b=$!

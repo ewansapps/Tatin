@@ -35,8 +35,8 @@ internal files still use the name `openmac`.*
 - An x86_64 processor with AVX2 (Intel Haswell, AMD Zen, or newer) and Linux 5.11 or newer.
 - A Wayland session. Only Hyprland on CachyOS has been used day to day. In an Ubuntu 24.04 virtual
   machine with GNOME and an Ubuntu 26.04 one with KDE Plasma 6.6, the Launcher and TextEdit work (keyboard, mouse, menus, copying
-  to Linux). The installer and the automatic tests also pass in a Fedora 45 container. With a fractional display scale (125%…), apps
-  have the right size but look a bit blurry.
+  to Linux). The installer and the automatic tests also pass in a Fedora 45 container. With a scaled
+  display (125%, 200%…), macOS draws in Retina so apps stay sharp.
 - On Ubuntu, a permission to give once: `sudo bash scripts/ubuntu-apparmor.sh`. By default Ubuntu denies programs the user namespaces
   that Tatin needs; this script allows them for Tatin's loader only (`--remove` to undo it).
 - macOS 26.7.2 (25G332), the only version tested. The script downloads it from Apple's servers (10 GB), or copies it from a

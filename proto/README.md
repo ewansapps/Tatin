@@ -1007,10 +1007,19 @@ Essayé dans une machine virtuelle QEMU (image cloud Ubuntu 24.04, noyau 6.8, pu
 - GNOME Shell 46 : Launcher dans le menu, TextEdit, clavier, menu, copie vers Linux, déplacement, redimensionnement par le bord, fermeture.
 
 ## KDE Plasma (19 décembre 2026)
-Essayé dans une machine virtuelle QEMU (Ubuntu 26.04, noyau 7.0, Plasma 6.6.7, AppArmor actif) : 39/39. Marchent : Launcher, TextEdit, Navigateur, Réglages Système (lent la première fois), presse-papiers dans les deux sens, menus, déplacement, redimensionnement, agrandissement, demi-écran, plein écran, vue d'ensemble, échelle 125 % (un peu flou : images à l'échelle 1), bureau macOS complet. Corrigé :
+Essayé dans une machine virtuelle QEMU (Ubuntu 26.04, noyau 7.0, Plasma 6.6.7, AppArmor actif) : 39/39. Marchent : Launcher, TextEdit, Navigateur, Réglages Système (lent la première fois), presse-papiers dans les deux sens, menus, déplacement, redimensionnement, agrandissement, demi-écran, plein écran, vue d'ensemble, échelle 125 %, bureau macOS complet. Corrigé :
 - Bouton jaune et Cmd+M : la fenêtre réduite par macOS quittait la liste des fenêtres avant que le pont ne soit prévenu. `module.c` remplace `-[NSWindow miniaturize:]` : macOS ne réduit rien, Linux s'en charge.
 - Feuilles (« Enregistrer ? ») : KWin garde les popups au-dessus de toutes les fenêtres, même d'autres applications. Ce sont maintenant des sous-surfaces ; une feuille plus large que sa fenêtre reste un popup.
 - Menus des panneaux Ouvrir et Enregistrer (format, dossier) : invisibles partout, car ils appartiennent à `openAndSavePanelService`. Le module y est chargé aussi (`OPENMAC_AUXILIAIRE`, fichier `<pid>.aux`) et ne montre que ses menus.
 - Icônes : la vue d'ensemble de KWin ne cherche le fichier .desktop que par son nom, d'où le nouvel `app_id`.
 
 Feuilles vérifiées aussi sous Hyprland 0.53. À surveiller : un plantage de WindowServer, vu une fois sur une dizaine de démarrages et non reproduit (`imp_implementationWithBlock` -> `getsegmentdata(NULL)` : `libobjc-trampolines.dylib` n'a pas pu être chargée).
+
+## Écran Linux agrandi : Retina (19 décembre 2026)
+À 125 % ou 200 %, les fenêtres étaient floues : macOS dessinait un pixel par point et Linux agrandissait l'image.
+- `tools/fenetres --ecran` écrit maintenant « LxH échelle ». Si un écran de Linux dépasse 105 %, la taille est doublée et l'échelle vaut 2 (`OPENMAC_ECHELLE`). Au-delà de 3072x1728 points, on reste à l'échelle 1 (flou). `RETINA=0 tools/app.sh …` s'en passe.
+- macOS ne propose de modes Retina que si la taille **par défaut** de l'écran est de classe 4K (ni la plus grande, ni la taille physique, ni `DisplayResolutionEnabled`, ni une fiche `scale-resolutions` n'y changent rien). `fb.c` démarre donc en 3840x2160 au moins et ajoute la taille voulue ; la première application y passe (`module.c`, `regler_echelle`, `OPENMAC_RETINA`).
+- Positions, tailles et pointeur restent en points, qui sont les pixels logiques de Wayland ; seules les images sont doubles (`fen.ech`, `wl_surface_set_buffer_scale`). Une application sans images Retina reste à 1.
+- En mode fenêtres, un changement de mode n'est plus retenu pour le bureau complet.
+
+Essayé : Plasma 6.6 à 125 % et 200 % (démarrage et changement en cours de route) et à 100 % ; sans fenêtre, 5120x2880 avec la carte graphique. Limites : l'échelle est lue au démarrage de macOS ; l'écran macOS a au moins 1024x768 points ; le bureau complet (`bureau.sh`) reste à l'échelle 1.

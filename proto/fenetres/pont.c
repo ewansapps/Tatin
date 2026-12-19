@@ -34,7 +34,7 @@
 
 #define TUBE "/tmp/openmac-entrees"
 #define BARRE 30          /* hauteur de la barre des menus */
-#define LARGEUR_MAX 3840
+#define LARGEUR_MAX 6144  /* pixels de l'écran macOS */
 #define MAX_APP 32
 #define MAX_VUE 128
 
@@ -48,7 +48,7 @@ struct app {
     bool eu_fenetre, mode_barre, a_barre; /* mode_barre : les menus ouverts viennent de la barre */
     double barre_jusqua;
     double vide_depuis;
-    uint32_t barre[LARGEUR_MAX * BARRE];
+    uint32_t barre[LARGEUR_MAX * BARRE * 2];     /* en pixels de l'écran macOS (ech_ecran par point) */
     uint32_t barre_l;
     uint64_t barre_seq;
 };
@@ -80,6 +80,9 @@ struct vue {
     char titre[160];
 };
 
+/* Retina (OPENMAC_ECHELLE=2, écran Linux agrandi) : l'écran et les images de macOS ont 2 pixels par point. Positions et
+ * tailles restent en points, qui sont les pixels logiques de Wayland. */
+static int ech_ecran = 1;
 static struct wl_display *dpy;
 static struct wl_compositor *comp;
 static struct wl_subcompositor *souscomp;
@@ -237,9 +240,9 @@ static const struct wl_callback_listener ecoute_image = {image_passee};
 static void dessiner(struct vue *v)
 {
     if (!v->configuree || v->rappel || !v->f.seq) return;
-    int b = hb(v);
+    const int k = v->f.ech == 2 ? 2 : 1, b = hb(v) * k;
     if (v->seq == v->f.seq && (!b || v->barre_seq == v->a->barre_seq) && !v->a_dessiner) return;
-    if (!ouvrir_px(v) || !tampons(v, (int)v->f.pw, (int)v->f.ph + b)) return;
+    if (!ouvrir_px(v) || !tampons(v, (int)v->f.pw & -k, ((int)v->f.ph & -k) + b)) return;
     struct tampon *t = NULL;
     for (int i = 0; i < 3 && !t; i++) if (!v->t[i].pris) t = &v->t[i];
     if (!t) return;
@@ -247,21 +250,22 @@ static void dessiner(struct vue *v)
     if (b) {
         struct app *a = v->a;
         for (int y = 0; y < b; y++) {
-            uint32_t *o = t->px + y * v->l;
+            uint32_t *o = t->px + y * v->l, yb = (uint32_t)(y * ech_ecran / k);
             for (int x = 0; x < v->l; x++) {
-                uint32_t sx = (uint32_t)(x + v->defil);
-                o[x] = 0xff000000u | (a->a_barre && sx < a->barre_l ? a->barre[(uint32_t)y * LARGEUR_MAX + sx] : 0x00303438u);
+                uint32_t sx = (uint32_t)((x + v->defil * k) * ech_ecran / k);
+                o[x] = 0xff000000u | (a->a_barre && sx < a->barre_l ? a->barre[yb * LARGEUR_MAX + sx] : 0x00303438u);
             }
         }
         /* coins arrondis du haut : sous la barre, on prolonge sa couleur */
-        for (uint32_t y = 0; y < v->f.ph; y++) {
+        const size_t ligne = (size_t)v->l * 4;
+        for (uint32_t y = 0; (int)y + b < v->h; y++) {
             uint32_t *o = t->px + ((int)y + b) * v->l;
-            memcpy(o, src + (size_t)y * v->f.pas, (size_t)v->f.pw * 4);
-            if (y < 30) {
+            memcpy(o, src + (size_t)y * v->f.pas, ligne);
+            if (y < 30u * (uint32_t)k) {
                 const uint32_t *fond = t->px + (b - 1) * v->l;
                 for (int cote = 0; cote < 2; cote++)
-                    for (int k = 0; k < 30 && k < v->l; k++) {
-                        int x = cote ? v->l - 1 - k : k;
+                    for (int i = 0; i < 30 * k && i < v->l; i++) {
+                        int x = cote ? v->l - 1 - i : i;
                         uint32_t p = o[x], al = p >> 24;
                         if (al == 255) break;
                         uint32_t q = fond[x], r = 0xff000000u;
@@ -274,12 +278,13 @@ static void dessiner(struct vue *v)
             }
         }
     } else
-        for (uint32_t y = 0; y < v->f.ph; y++) memcpy(t->px + (int)y * v->l, src + (size_t)y * v->f.pas, (size_t)v->f.pw * 4);
+        for (int y = 0; y < v->h; y++) memcpy(t->px + y * v->l, src + (size_t)y * v->f.pas, (size_t)v->l * 4);
     if (bavard) { static double d0; static int n; n++; double q = ms(); if (q - d0 > 1000) { if (n > 5) DIRE("%d images/s\n", n); n = 0; d0 = q; } }
     v->seq = v->f.seq; v->barre_seq = v->a->barre_seq; v->a_dessiner = false;
     v->rappel = wl_surface_frame(v->s);
     wl_callback_add_listener(v->rappel, &ecoute_image, v);
-    if (v->xs) xdg_surface_set_window_geometry(v->xs, 0, 0, v->l, v->h);
+    if (v->xs) xdg_surface_set_window_geometry(v->xs, 0, 0, v->l / k, v->h / k);
+    wl_surface_set_buffer_scale(v->s, k);
     wl_surface_attach(v->s, t->b, 0, 0);
     wl_surface_damage_buffer(v->s, 0, 0, v->l, v->h);
     wl_surface_commit(v->s);
@@ -533,11 +538,12 @@ static uint64_t empreinte_ecran(void)
     uint32_t h[6];
     if (!ecran) return 0;
     memcpy(h, ecran, sizeof h);
-    if (h[0] != 0x43534d4f || h[2] < 500 || h[2] > LARGEUR_MAX || h[3] < BARRE || (size_t)h[5] + (size_t)h[4] * BARRE > ecran_t) return 0;
+    if (h[0] != 0x43534d4f || h[2] < 500 || h[2] > LARGEUR_MAX || h[3] < BARRE * 2 || (size_t)h[5] + (size_t)h[4] * BARRE * 2 > ecran_t) return 0;
     uint64_t e = 1469598103934665603u;
-    for (uint32_t y = 4; y < BARRE - 4; y++) {
+    const uint32_t k = (uint32_t)ech_ecran;
+    for (uint32_t y = 4 * k; y < (BARRE - 4) * k; y++) {
         const uint32_t *l = (const uint32_t *)(ecran + (h[5] ? h[5] : 64) + (size_t)y * h[4]);
-        for (uint32_t x = 60; x < 500; x++) e = (e ^ (l[x] & 0xffffffu)) * 1099511628211u;
+        for (uint32_t x = 60 * k; x < 500 * k && x < h[2]; x++) e = (e ^ (l[x] & 0xffffffu)) * 1099511628211u;
     }
     return e;
 }
@@ -640,7 +646,7 @@ static void maj_barre(double t)
     memcpy(h, ecran, sizeof h);
     const uint8_t *px = ecran + (h[5] ? h[5] : 64);
     bool change = !a->a_barre || a->barre_l != h[2];
-    for (uint32_t y = 0; y < BARRE; y++) {
+    for (uint32_t y = 0; y < (uint32_t)(BARRE * ech_ecran); y++) {
         const uint32_t *l = (const uint32_t *)(px + (size_t)y * h[4]);
         uint32_t *o = a->barre + y * LARGEUR_MAX;
         for (uint32_t x = 0; x < h[2]; x++) { uint32_t c = l[x] & 0xffffffu; if (o[x] != c) { o[x] = c; change = true; } }
@@ -730,7 +736,7 @@ static void p_axe(void *d, struct wl_pointer *p, uint32_t t, uint32_t axe, wl_fi
     double q = wl_fixed_to_double(valeur) / 15.0;
     if (sur_barre(sous, my)) { /* barre plus large que la fenêtre : la molette la fait défiler */
         acc_barre = sous->defil + q * 60;
-        int max = (int)sous->a->barre_l - sous->l;
+        int max = (int)sous->a->barre_l / ech_ecran - sous->f.w;
         sous->defil = acc_barre < 0 ? 0 : acc_barre > max ? (max > 0 ? max : 0) : (int)acc_barre;
         sous->a_dessiner = true;
         return;
@@ -1010,7 +1016,9 @@ static void objet_fini(void *d, struct wl_registry *r, uint32_t nom) { }
 static const struct wl_registry_listener ecoute_reg = {objet, objet_fini};
 
 /* « fenetres --ecran » : taille à donner à l'écran macOS. Une fenêtre macOS ne peut pas être plus grande que lui : il faut
- * donc la plus grande largeur et la plus grande hauteur des écrans de Linux, en pixels logiques (après mise à l'échelle). */
+ * donc la plus grande largeur et la plus grande hauteur des écrans de Linux, en pixels logiques (après mise à l'échelle).
+ * Si l'un d'eux est agrandi (125 %, 200 %…) : deux fois plus de pixels, suivis de l'échelle de macOS (2 : Retina), pour que
+ * ses fenêtres soient nettes ; Linux les réduit à la bonne taille. */
 struct sortie { struct wl_output *o; int l, h, echelle, tourne, ll, lh; };
 static struct sortie sorties[16];
 static int n_sorties;
@@ -1035,7 +1043,7 @@ static void objet_ecran(void *d, struct wl_registry *r, uint32_t nom, const char
     } else if (!strcmp(i, "zxdg_output_manager_v1")) xom = wl_registry_bind(r, nom, &zxdg_output_manager_v1_interface, mini(v, 2));
 }
 static const struct wl_registry_listener ecoute_reg_ecran = {objet_ecran, objet_fini};
-static int taille_ecran(void)
+static int taille_ecran(bool retina)
 {
     if (!(dpy = wl_display_connect(NULL))) return 1;
     wl_registry_add_listener(wl_display_get_registry(dpy), &ecoute_reg_ecran, NULL);
@@ -1043,12 +1051,14 @@ static int taille_ecran(void)
     for (int i = 0; xom && i < n_sorties; i++) zxdg_output_v1_add_listener(zxdg_output_manager_v1_get_xdg_output(xom, sorties[i].o), &ecoute_xo, &sorties[i]);
     wl_display_roundtrip(dpy);
     int l = 0, h = 0;
+    bool agrandi = false;
     for (int i = 0; i < n_sorties; i++) {
         struct sortie *s = &sorties[i];
         if (s->ll <= 0 || s->lh <= 0) { /* compositeur sans xdg-output */
             int e = s->echelle > 0 ? s->echelle : 1;
             s->ll = (s->tourne ? s->h : s->l) / e; s->lh = (s->tourne ? s->l : s->h) / e;
         }
+        if ((s->tourne ? s->h : s->l) * 20 > s->ll * 21) agrandi = true; /* plus de 105 % */
         if (s->ll > l) l = s->ll;
         if (s->lh > h) h = s->lh;
     }
@@ -1057,9 +1067,10 @@ static int taille_ecran(void)
     l = (l + 7) & ~7; h = (h + 1) & ~1;
     if (l < 1024) l = 1024;
     if (h < 768) h = 768;
-    if (l > LARGEUR_MAX) l = LARGEUR_MAX;
+    if (retina && agrandi && l * 2 <= LARGEUR_MAX && h * 2 <= 3456) { printf("%dx%d 2\n", l * 2, h * 2); return 0; }
+    if (l > 3840) l = 3840;
     if (h > 2160) h = 2160;
-    printf("%dx%d\n", l, h);
+    printf("%dx%d 1\n", l, h);
     return 0;
 }
 
@@ -1094,12 +1105,14 @@ static void arret(int s) { finir = 1; }
 
 int main(int argc, char **argv)
 {
-    if (argc == 2 && !strcmp(argv[1], "--ecran")) return taille_ecran();
+    if (argc >= 2 && !strcmp(argv[1], "--ecran")) return taille_ecran(argc < 3 || strcmp(argv[2], "0"));
     if (argc == 2 && !strcmp(argv[1], "--clavier")) return plan_clavier();
     if (argc < 3) { fprintf(stderr, "usage : %s dossier écran [secondes]\n", argv[0]); return 2; }
     dossier = argv[1];
     double delai = argc > 3 ? atof(argv[3]) * 1e3 : 0;
     bavard = getenv("BAVARD") != NULL;
+    const char *ech = getenv("OPENMAC_ECHELLE");
+    if (ech && *ech == '2') ech_ecran = 2;
     bool garder = getenv("GARDER") != NULL;
     if (getenv("CTRL") && !strcmp(getenv("CTRL"), "control")) ctrl_cmd = false;
     signal(SIGINT, arret); signal(SIGTERM, arret); signal(SIGPIPE, SIG_IGN);
@@ -1140,7 +1153,7 @@ int main(int argc, char **argv)
             uint64_t n = __atomic_load_n((const uint64_t *)(ecran + 24), __ATOMIC_ACQUIRE);
             uint32_t h[6];
             memcpy(h, ecran, sizeof h);
-            if (n != ecran_vu && h[0] == 0x43534d4f && h[2] && h[2] <= LARGEUR_MAX && h[3] >= BARRE && (size_t)h[5] + (size_t)h[4] * BARRE <= ecran_t) {
+            if (n != ecran_vu && h[0] == 0x43534d4f && h[2] && h[2] <= LARGEUR_MAX && h[3] >= BARRE * 2 && (size_t)h[5] + (size_t)h[4] * BARRE * 2 <= ecran_t) {
                 ecran_vu = n;
                 for (int i = 0; i < MAX_APP; i++) if (apps[i]) __atomic_add_fetch(&apps[i]->p->demande, 1, __ATOMIC_RELEASE);
             }
@@ -1165,7 +1178,7 @@ int main(int argc, char **argv)
         if (sorti > 0 && !sous && !boutons && ecran_vu && t - sorti > 200) { /* ranger le pointeur macOS hors de la barre des menus (il y serait photographié) */
             uint32_t e[2];
             memcpy(e, ecran + 8, 8);
-            envoyer(1, (int)e[0] - 1, (int)e[1] / 2, 0);
+            envoyer(1, (int)e[0] / ech_ecran - 1, (int)e[1] / 2 / ech_ecran, 0);
             sorti = 0;
         }
         lectures_avancer(t);

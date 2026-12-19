@@ -121,7 +121,7 @@ def assurer(nom):
     return False
 
 # FENETRES=1 (tools/app.sh) : module chargé dans chaque application, qui montre ses fenêtres une à une à Linux
-GREFFE = '\nDYLD_INSERT_LIBRARIES=/opt/openmac/fenetres.dylib' if os.environ.get('FENETRES') == '1' else ''
+GREFFE = '\nDYLD_INSERT_LIBRARIES=/opt/openmac/fenetres.dylib' + ('\nOPENMAC_RETINA=' + os.environ.get('OPENMAC_RESOLUTION', '') if os.environ.get('OPENMAC_ECHELLE') == '2' else '') if os.environ.get('FENETRES') == '1' else ''
 # Ouvrir et Enregistrer vivent dans leur propre programme : le module y montre leurs menus
 PANNEAUX = 'com.apple.appkit.xpc.openAndSavePanelService'
 

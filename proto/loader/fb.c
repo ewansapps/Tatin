@@ -2,6 +2,8 @@
  * Écran virtuel : imitation d'un IOFramebuffer (IOGraphics d'Apple, source
  * ouverte : IOFramebuffer.cpp, IOFramebufferUserClient.cpp).
  *
+ * Retina : OPENMAC_ECHELLE=2, OPENMAC_RESOLUTION étant en pixels. macOS ne propose ses modes Retina que pour un écran
+ * de classe 4K au démarrage : on en annonce un, qui a aussi le mode voulu.
  * Modes : la résolution de démarrage (OPENMAC_RESOLUTION, défaut 1920x1080,
  * mode 1, natif) et les tailles standard plus petites ; setDisplayMode en change.
  * 32 bits par pixel (« --------RRRRRRRRGGGGGGGGBBBBBBBB »),
@@ -80,13 +82,20 @@ static void dtd(uint8_t *d, const struct ecran_mode *m)
 static void mode_calculer(void)
 {
     unsigned w = 1920, h = 1080;
-    const char *e = getenv("OPENMAC_RESOLUTION");
-    if (e && sscanf(e, "%ux%u", &w, &h) == 2 && w >= 640 && h >= 480 && w <= 3840 && h <= 2160) {
+    const char *e = getenv("OPENMAC_RESOLUTION"), *r = getenv("OPENMAC_ECHELLE");
+    const bool retina = r && *r == '2';
+    if (e && sscanf(e, "%ux%u", &w, &h) == 2 && w >= 640 && h >= 480 && w <= (retina ? 6144 : 3840) && h <= (retina ? 3456 : 2160)) {
         w &= ~7u; h &= ~1u;
     } else { w = 1920; h = 1080; }
     struct ecran_mode *m = &modes[0];
     timings(m, w, h);
     n_modes = 1;
+    if (retina && (w < 3840 || h < 2160)) { /* fenetres/module.c passe ensuite au mode 2 */
+        modes[1] = modes[0];
+        timings(m, w < 3840 ? 3840 : w, h < 2160 ? 2160 : h);
+        modes[1].mm_w = m->mm_w; modes[1].mm_h = m->mm_h;
+        n_modes = 2;
+    }
     /* tailles standard plus petites (le moniteur garde sa taille physique) */
     static const uint16_t std[][2] = {{3840, 2160}, {3200, 1800}, {2560, 1600}, {2560, 1440}, {2048, 1152}, {1920, 1200},
                                       {1920, 1080}, {1680, 1050}, {1600, 900}, {1440, 900}, {1280, 800}, {1280, 720},
@@ -121,20 +130,23 @@ static void mode_calculer(void)
     static const uint8_t couleurs[10] = {0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54};
     memcpy(edid + 25, couleurs, 10);
     for (int k = 38; k < 54; k++) edid[k] = 0x01; /* pas de timings standard */
-    dtd(edid + 54, &modes[0]);
+    /* un descripteur s'arrête à 4095 pixels et 655 MHz : au-delà, on y met la 4K */
+    struct ecran_mode petit = modes[0];
+    if (petit.w > 4095 || petit.h > 4095 || petit.clk > 655000000) { timings(&petit, 3840, 2160); petit.mm_w = m->mm_w; petit.mm_h = m->mm_h; }
+    dtd(edid + 54, &petit);
     static const uint8_t nom[18] = {0, 0, 0, 0xfc, 0, 'O', 'p', 'e', 'n', 'M', 'a', 'c', '\n', ' ', ' ', ' ', ' ', ' '};
     memcpy(edid + 72, nom, 18);
-    const struct ecran_mode *nat = &modes[mode_natif];
+    const struct ecran_mode *nat = mode_natif ? &modes[mode_natif] : &petit;
     uint32_t hk = (uint32_t)(nat->clk / (nat->w + nat->hblank) / 1000); /* fréquence ligne (kHz) */
     uint8_t lim[18] = {0, 0, 0, 0xfd, 0, 50, 75, 15, (uint8_t)(hk + 10), (uint8_t)(nat->clk / 10000000 + 2), 0, 0x0a,
                        ' ', ' ', ' ', ' ', ' ', ' '};
     memcpy(edid + 90, lim, 18);
-    if (mode_natif) dtd(edid + 108, nat);
+    if (nat != &petit) dtd(edid + 108, nat);
     else edid[108 + 3] = 0x10; /* descripteur vide */
     uint8_t sum = 0;
     for (int k = 0; k < 127; k++) sum += edid[k];
     edid[127] = (uint8_t)(0x100 - sum);
-    LOG(1, "écran : mode natif %ux%u, %u modes, %ux%u au départ\n", w, h, n_modes, modes[0].w, modes[0].h);
+    LOG(1, "écran : %ux%u demandé, %u modes, %ux%u au départ\n", w, h, n_modes, modes[0].w, modes[0].h);
 }
 
 static pthread_once_t modes_once = PTHREAD_ONCE_INIT;
@@ -349,7 +361,7 @@ int32_t fb_method(uint32_t sel, const uint64_t *in, uint32_t nin, const uint8_t 
         const struct ecran_mode *m = mode_par_id(nin ? in[0] : 0);
         if (!m) return kIOReturnBadArgument;
         if (__atomic_exchange_n(&mode_cour, (unsigned)(in[0] - 1), __ATOMIC_RELAXED) != in[0] - 1) {
-            FILE *f = fopen(CHOIX, "w");
+            FILE *f = getenv("OPENMAC_RESOLUTION_IMPOSEE") ? NULL : fopen(CHOIX, "w"); /* mode fenêtres : rien à retenir */
             if (f) { fprintf(f, "%ux%u\n", m->w, m->h); fclose(f); }
         }
         if (shmem) { int16_t sb[4] = {0, (int16_t)m->w, 0, (int16_t)m->h}; memcpy(shmem + SHMEM_SCREENBOUNDS_OFF, sb, 8); }

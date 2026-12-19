@@ -5,7 +5,7 @@
 #define PARTAGE_H
 #include <stdint.h>
 #define PARTAGE_MAGIC 0x4e45464fu /* « OFEN » */
-#define PARTAGE_VERSION 2u
+#define PARTAGE_VERSION 3u
 #define MAX_FEN 48
 #define MAX_CMD 64
 
@@ -24,7 +24,7 @@ struct fen {
     int32_t minw, minh, maxw, maxh;     /* 0 : pas de limite */
     uint32_t gen, pw, ph, pas;          /* image : génération du fichier, taille, octets par ligne */
     uint32_t tampon;                    /* image courante (0 à 2) */
-    uint32_t reserve;
+    uint32_t ech;                       /* pixels par point de l'image (2 : Retina) */
     uint64_t seq;                       /* augmente à chaque nouvelle image (0 : aucune) */
     char titre[160];
 };

@@ -132,7 +132,9 @@ static void handle(const struct rec *r)
     static uint8_t pressed[128];
     struct nxevent n = {0};
     if (r->type >= 1 && r->type <= 3) {
-        const int W = (int)ecran_mode()->w, H = (int)ecran_mode()->h; /* fb.c */
+        static int ech;
+        if (!ech) { const char *e = getenv("OPENMAC_ECHELLE"); ech = e && *e == '2' ? 2 : 1; } /* Retina : positions en points */
+        const int W = (int)ecran_mode()->w / ech, H = (int)ecran_mode()->h / ech; /* fb.c */
         int x = r->x < 0 ? 0 : r->x > W - 1 ? W - 1 : r->x, y = r->y < 0 ? 0 : r->y > H - 1 ? H - 1 : r->y;
         int dx = x - px, dy = y - py;
         px = x;

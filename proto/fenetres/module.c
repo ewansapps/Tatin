@@ -36,6 +36,7 @@ static int (*cid)(void);
 static CFArrayRef (*capturer)(int, uint32_t *, int, uint32_t);
 static CFArrayRef (*lister)(uint32_t, uint32_t);
 static dispatch_queue_t principale;
+static unsigned retina, retina_h; /* écran Linux agrandi : macOS dessine deux fois plus fin ; taille voulue en pixels (OPENMAC_RETINA=LxH) */
 static int auxiliaire; /* programme des panneaux Ouvrir et Enregistrer : leur contenu est déjà dans la fenêtre de
                         * l'application ; seuls ses menus, qui lui appartiennent, sont à montrer (fichier « .aux ») */
 
@@ -48,7 +49,7 @@ static pthread_mutex_t verrou = PTHREAD_MUTEX_INITIALIZER;
 static volatile int releve_en_cours;
 
 /* côté fil de service : images */
-struct img { uint32_t id, gen, w, h, pas, tampon; uint64_t seq, vue; uint8_t *px; size_t taille; double date; int garde, cachee; };
+struct img { uint32_t id, gen, w, h, pas, tampon, ech; uint64_t seq, vue; uint8_t *px; size_t taille; double date; int garde, cachee; };
 static struct img imgs[MAX_FEN];
 
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -280,7 +281,7 @@ static void oublier_px(struct img *m)
     m->px = 0;
 }
 
-static void capture(struct img *m)
+static void capture(struct img *m, int l) /* l : largeur de la fenêtre, en points */
 {
     CFArrayRef im = capturer(cid(), &m->id, 1, (1 << 11) | (1 << 8));
     m->date = ms();
@@ -291,6 +292,7 @@ static void capture(struct img *m)
         CFDataRef d = CGImageGetBitsPerPixel(g) == 32 ? CGDataProviderCopyData(CGImageGetDataProvider(g)) : 0;
         if (d && w && h && (size_t)CFDataGetLength(d) >= (size_t)rb * (h - 1) + pas) {
             const uint8_t *s = CFDataGetBytePtr(d);
+            m->ech = retina && (int)w * 2 > l * 3 ? 2 : 1; /* une application sans images Retina reste à 1 */
             if (!m->px || m->w != w || m->h != h) {
                 oublier_px(m);
                 m->gen++; m->w = w; m->h = h; m->pas = pas; m->taille = (size_t)pas * h; m->tampon = 2; m->seq++; m->vue = 0;
@@ -365,8 +367,8 @@ static void publier(void)
         }
         m->garde = 1;
         /* fenêtre active et menus : à chaque changement de l'écran ; les autres moins souvent */
-        if (!m->px || m->w != (uint32_t)w || m->h != (uint32_t)h || (act && (o->etat & (F_CLE | F_MENU))) || o->genre == G_POPUP || t0 - m->date > 150) capture(m);
-        o->gen = m->gen; o->pw = m->w; o->ph = m->h; o->pas = m->pas; o->tampon = m->tampon; o->seq = m->px ? m->seq : 0;
+        if (!m->px || m->w != (uint32_t)w * m->ech || m->h != (uint32_t)h * m->ech || (act && (o->etat & (F_CLE | F_MENU))) || o->genre == G_POPUP || t0 - m->date > 150) capture(m, w);
+        o->gen = m->gen; o->pw = m->w; o->ph = m->h; o->pas = m->pas; o->tampon = m->tampon; o->ech = m->ech ? m->ech : 1; o->seq = m->px ? m->seq : 0;
         k++;
     }
     CFRelease(l);
@@ -414,29 +416,31 @@ static void partir(void)
 
 /* appelé quand la boucle principale tourne : l'application est prête */
 /* Au-delà d'environ 3800 pixels de large, macOS choisit de lui-même le mode « Retina » : tout serait dessiné deux fois trop
- * grand. On lui demande le même mode à l'échelle 1, pour la durée de la session. */
+ * grand. On lui demande le même mode à l'échelle 1, pour la durée de la session ; ou à l'échelle 2 si c'est voulu. */
 extern CFArrayRef CGDisplayCopyAllDisplayModes(CGDirectDisplayID, CFDictionaryRef); extern CFTypeRef CGDisplayCopyDisplayMode(CGDirectDisplayID);
 extern size_t CGDisplayModeGetWidth(CFTypeRef), CGDisplayModeGetPixelWidth(CFTypeRef), CGDisplayModeGetPixelHeight(CFTypeRef);
 extern int CGBeginDisplayConfiguration(void **), CGConfigureDisplayWithDisplayMode(void *, CGDirectDisplayID, CFTypeRef, CFDictionaryRef),
     CGCompleteDisplayConfiguration(void *, uint32_t);
 extern const CFStringRef kCGDisplayShowDuplicateLowResolutionModes; extern const CFTypeRef kCFBooleanTrue;
-static void echelle_un(void)
+static void regler_echelle(void)
 {
     CGDirectDisplayID d = CGMainDisplayID();
     CFTypeRef m = CGDisplayCopyDisplayMode(d);
     if (!m) return;
     size_t l = CGDisplayModeGetPixelWidth(m), h = CGDisplayModeGetPixelHeight(m);
-    if (CGDisplayModeGetWidth(m) != l) {
+    size_t voulu = l; /* en points */
+    if (retina) { l = retina; h = retina_h; voulu = l / 2; }
+    if (CGDisplayModeGetWidth(m) != voulu || CGDisplayModeGetPixelWidth(m) != l || CGDisplayModeGetPixelHeight(m) != h) {
         const void *c = kCGDisplayShowDuplicateLowResolutionModes, *v = kCFBooleanTrue;
         CFDictionaryRef o = CFDictionaryCreate(NULL, &c, &v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
         CFArrayRef t = CGDisplayCopyAllDisplayModes(d, o);
         for (CFIndex i = 0; t && i < CFArrayGetCount(t); i++) {
             CFTypeRef x = CFArrayGetValueAtIndex(t, i);
             void *conf;
-            if (CGDisplayModeGetWidth(x) != l || CGDisplayModeGetPixelWidth(x) != l || CGDisplayModeGetPixelHeight(x) != h) continue;
+            if (CGDisplayModeGetWidth(x) != voulu || CGDisplayModeGetPixelWidth(x) != l || CGDisplayModeGetPixelHeight(x) != h) continue;
             int r = CGBeginDisplayConfiguration(&conf);
             if (!r && !(r = CGConfigureDisplayWithDisplayMode(conf, d, x, NULL))) r = CGCompleteDisplayConfiguration(conf, 1); /* 1 : la session */
-            fprintf(stderr, "fenetres : écran %zux%zu remis à l'échelle 1 (%d)\n", l, h, r);
+            fprintf(stderr, "fenetres : écran %zux%zu mis à l'échelle %d (%d)\n", l, h, retina ? 2 : 1, r);
             break;
         }
         if (t) CFRelease(t);
@@ -466,7 +470,7 @@ static void commencer(void *x)
     P->magic = PARTAGE_MAGIC;
     rename(tmp, c);
     atexit(partir);
-    if (!auxiliaire) echelle_un();
+    if (!auxiliaire) regler_echelle();
     relever(0);
     pthread_t t;
     pthread_create(&t, 0, service, 0);
@@ -476,6 +480,8 @@ static void commencer(void *x)
 
 __attribute__((constructor)) static void debut(void)
 {
+    const char *e = getenv("OPENMAC_RETINA");
+    if (!e || sscanf(e, "%ux%u", &retina, &retina_h) != 2) retina = 0;
     auxiliaire = getenv("OPENMAC_AUXILIAIRE") != 0;
     unsetenv("DYLD_INSERT_LIBRARIES"); /* pas dans les programmes que lancera l'application */
     if (access(DOSSIER, W_OK)) return;
