@@ -211,6 +211,133 @@ static void presse_copier(void) /* macOS -> Linux ; seulement l'application de d
     if (ecrit) __atomic_store_n(&P->presse, (uint32_t)n, __ATOMIC_RELEASE);
 }
 
+/* ---------------- glisser-déposer de Linux vers macOS ----------------
+ * Un vrai glissement macOS, dont la source est ici : une petite fenêtre transparente posée sous le pointeur reçoit l'appui
+ * que le pont envoie, et commence le glissement. macOS choisit ensuite lui-même la vue visée, comme pour le Finder. */
+
+extern size_t strnlen(const char *, size_t);
+static id gl_fen, gl_vue, gl_objets;
+static volatile uint32_t gl_id;         /* numéro de cette fenêtre : jamais montrée */
+static volatile double gl_jusqua;       /* jusque-là, ne pas montrer l'image du glissement (niveau 500) : elle couvrirait la vue visée */
+static void gl_dire(uint32_t etat) { P->glisse_etat = etat; __atomic_store_n(&P->glisse_vu, P->glisse, __ATOMIC_RELEASE); }
+static void gl_cacher(void) { if (gl_fen) { M1(void, gl_fen, "setIgnoresMouseEvents:", B, 1); M1(void, gl_fen, "orderOut:", id, 0); } }
+static void gl_lacher(void) { if (gl_objets) M0(void, gl_objets, "release"); gl_objets = 0; }
+
+static void gl_appui(id v, SEL s, id ev)
+{
+    if (!gl_objets) return;
+    gl_jusqua = ms() + 3600e3;
+    id se = ((id (*)(id, SEL, id, id, id))objc_msgSend)(v, sel_registerName("beginDraggingSessionWithItems:event:source:"), gl_objets, ev, v);
+    if (se) M1(void, se, "setAnimatesToStartingPositionsOnCancelOrFail:", B, 0);
+    M1(void, gl_fen, "setIgnoresMouseEvents:", B, 1); /* sinon elle masquerait la vue visée */
+    if (!se) gl_jusqua = 0;
+    gl_dire(se ? GL_PARTI : GL_FINI);
+}
+static B gl_oui(id v, SEL s, id x) { return 1; }
+static unsigned long gl_operations(id v, SEL s, id se, long contexte) { return 1 | 2 | 4; } /* copier, lier, au choix ; jamais déplacer ni effacer l'original */
+static void gl_fin(id v, SEL s, id se, CGPoint p, unsigned long op)
+{
+    P->glisse_op = (uint32_t)op;
+    gl_jusqua = ms() + 1500;
+    gl_cacher(); gl_lacher();
+    gl_dire(GL_FINI);
+}
+
+static int gl_fenetre(void)
+{
+    if (gl_fen) return 1;
+    id (*creer)(id, const char *, size_t) = dlsym(RTLD_DEFAULT, "objc_allocateClassPair");
+    void (*declarer)(id) = dlsym(RTLD_DEFAULT, "objc_registerClassPair");
+    B (*methode)(id, SEL, void *, const char *) = dlsym(RTLD_DEFAULT, "class_addMethod");
+    if (!creer || !declarer || !methode) return 0;
+    id k = creer(objc_getClass("NSView"), "OpenmacGlisse", 0);
+    if (!k) return 0;
+    methode(k, sel_registerName("mouseDown:"), (void *)gl_appui, "v@:@");
+    methode(k, sel_registerName("acceptsFirstMouse:"), (void *)gl_oui, "c@:@");
+    methode(k, sel_registerName("draggingSession:sourceOperationMaskForDraggingContext:"), (void *)gl_operations, "Q@:@q");
+    methode(k, sel_registerName("draggingSession:endedAtPoint:operation:"), (void *)gl_fin, "v@:@{CGPoint=dd}Q");
+    declarer(k);
+    CGRect r = {{0, 0}, {8, 8}};
+    gl_vue = ((id (*)(id, SEL, CGRect))objc_msgSend)(M0(id, k, "alloc"), sel_registerName("initWithFrame:"), r);
+    /* panneau sans bord qui n'active pas l'application (1 << 7) */
+    gl_fen = ((id (*)(id, SEL, CGRect, unsigned long, unsigned long, B))objc_msgSend)(M0(id, objc_getClass("NSPanel"), "alloc"),
+        sel_registerName("initWithContentRect:styleMask:backing:defer:"), r, 1 << 7, 2, 0);
+    if (!gl_fen || !gl_vue) return 0;
+    M1(void, gl_fen, "setReleasedWhenClosed:", B, 0);
+    M1(void, gl_fen, "setOpaque:", B, 0);
+    M1(void, gl_fen, "setHasShadow:", B, 0);
+    M1(void, gl_fen, "setHidesOnDeactivate:", B, 0);
+    M1(void, gl_fen, "setExcludedFromWindowsMenu:", B, 1);
+    M1(void, gl_fen, "setBackgroundColor:", id, M0(id, objc_getClass("NSColor"), "clearColor"));
+    M1(void, gl_fen, "setContentView:", id, gl_vue);
+    M1(void, gl_fen, "setLevel:", long, 1000);
+    gl_id = (uint32_t)M0(long, gl_fen, "windowNumber");
+    return 1;
+}
+
+static void gl_objet(id ecrivain)
+{
+    if (!ecrivain) return;
+    id o = M1(id, M0(id, objc_getClass("NSDraggingItem"), "alloc"), "initWithPasteboardWriter:", id, ecrivain);
+    if (!o) return;
+    CGRect r = {{4, 4}, {1, 1}}; /* sans image : Linux montre déjà la sienne */
+    ((void (*)(id, SEL, CGRect, id))objc_msgSend)(o, sel_registerName("setDraggingFrame:contents:"), r, 0);
+    M1(void, gl_objets, "addObject:", id, o);
+    M0(void, o, "release");
+}
+
+static void gl_preparer(uint32_t n, int x, int y) /* n = 0 : abandon avant l'appui */
+{
+    gl_cacher(); gl_lacher();
+    if (!n) return;
+    gl_objets = M0(id, M0(id, objc_getClass("NSMutableArray"), "alloc"), "init");
+    char c[200];
+    snprintf(c, sizeof c, DOSSIER "/glisse-%u.l", n);
+    id l = M1(id, objc_getClass("NSData"), "dataWithContentsOfFile:", id, chaine(c));
+    unlink(c);
+    if (l) {
+        const char *q = M0(const char *, l, "bytes"), *fin = q + M0(unsigned long, l, "length");
+        while (q && q < fin) {
+            size_t t = strnlen(q, (size_t)(fin - q));
+            if (q + t >= fin) break;
+            id s = chaine(q + 1);
+            if (s) gl_objet(M1(id, objc_getClass("NSURL"), *q == 'F' ? "fileURLWithPath:" : "URLWithString:", id, s));
+            q += t + 1;
+        }
+    } else {
+        id o = M0(id, M0(id, M0(id, objc_getClass("NSPasteboardItem"), "alloc"), "init"), "autorelease");
+        int vide = 1;
+        for (int i = 0; i < 4; i++) {
+            snprintf(c, sizeof c, DOSSIER "/glisse-%u.%c", n, PRESSE_LETTRES[i]);
+            id d = M1(id, objc_getClass("NSData"), "dataWithContentsOfFile:", id, chaine(c));
+            unlink(c);
+            if (d && ((B (*)(id, SEL, id, id))objc_msgSend)(o, sel_registerName("setData:forType:"), d, chaine(types_pb[i]))) vide = 0;
+            if (d && i == 3) { /* les vues de texte préfèrent TIFF */
+                id im = M1(id, objc_getClass("NSBitmapImageRep"), "imageRepWithData:", id, d), tiff = im ? M0(id, im, "TIFFRepresentation") : 0;
+                if (tiff) ((B (*)(id, SEL, id, id))objc_msgSend)(o, sel_registerName("setData:forType:"), tiff, chaine("public.tiff"));
+            }
+        }
+        if (!vide) gl_objet(o);
+    }
+    P->glisse_op = 0;
+    if (!M0(long, gl_objets, "count") || !gl_fenetre()) { gl_lacher(); gl_dire(GL_FINI); return; }
+    CGPoint o = {x - 4, CGDisplayBounds(CGMainDisplayID()).size.height - y - 4};
+    M1(void, gl_fen, "setFrameOrigin:", CGPoint, o);
+    M1(void, gl_fen, "setIgnoresMouseEvents:", B, 0); /* explicitement : reçoit les clics bien que transparente */
+    M0(void, gl_fen, "orderFrontRegardless");
+    gl_dire(GL_PRET);
+}
+
+/* Fermer et quitter peuvent poser une question (« Voulez-vous enregistrer ? ») qui attend la réponse sur place : depuis la
+ * file principale, nos relevés ne passeraient plus et la question resterait invisible. Par un minuteur, donc ; aussi
+ * pendant une boîte modale. */
+static void plus_tard(id o, const char *s)
+{
+    id m[] = {chaine("kCFRunLoopDefaultMode"), chaine("NSModalPanelRunLoopMode")};
+    id modes = ((id (*)(id, SEL, id *, unsigned long))objc_msgSend)(objc_getClass("NSArray"), sel_registerName("arrayWithObjects:count:"), m, 2);
+    ((void (*)(id, SEL, SEL, id, double, id))objc_msgSend)(o, sel_registerName("performSelector:withObject:afterDelay:inModes:"), sel_registerName(s), 0, 0., modes);
+}
+
 static void executer(void *x)
 {
     struct cmd c = *(struct cmd *)x;
@@ -246,14 +373,17 @@ static void executer(void *x)
     case C_FERMER:
         if (!w) break;
         /* sans bouton de fermeture (choix de projet de GarageBand) : on quitte ; boîte modale : y répondre d'abord */
-        if (M0(unsigned long, w, "styleMask") & 2) M1(void, w, "performClose:", id, 0);
-        else if (!M0(id, app, "modalWindow")) M1(void, app, "terminate:", id, 0);
+        if (M0(unsigned long, w, "styleMask") & 2) plus_tard(w, "performClose:");
+        else if (!M0(id, app, "modalWindow")) plus_tard(app, "terminate:");
         break;
     case C_PRESSE:
         presse_coller((uint32_t)c.a);
         break;
+    case C_GLISSE:
+        gl_preparer(P->glisse, c.a, c.b);
+        break;
     case C_QUITTER:
-        M1(void, app, "terminate:", id, 0);
+        plus_tard(app, "terminate:");
         break;
     }
     objc_autoreleasePoolPop(pool);
@@ -344,6 +474,7 @@ static void publier(void)
         int w = (int)num(b, CFSTR("Width")), h = (int)num(b, CFSTR("Height")), niv = (int)num(d, CFSTR("kCGWindowLayer"));
         if (w < 4 || h < 4 || num(d, CFSTR("kCGWindowAlpha")) < .02) continue;
         uint32_t id = (uint32_t)num(d, CFSTR("kCGWindowNumber"));
+        if (id == gl_id || (niv == 500 && ms() < gl_jusqua)) continue;
         struct info *f = 0;
         for (int i = 0; i < ni; i++) if (inf[i].id == id) f = &inf[i];
         if (!f && niv < 100) continue; /* pas encore décrite par AppKit */

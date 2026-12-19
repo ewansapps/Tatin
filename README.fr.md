@@ -98,8 +98,8 @@ visible dans `/Users/mac/Linux`, sans ses éléments cachés ; `OPENMAC_DOSSIER_
 
 | | |
 |---|---|
-| Marche | TextEdit, Calculatrice, Aperçu, Échecs, Plans, Météo, Bourse, Moniteur d'activité, Mail (IMAP et SMTP, essayé avec un serveur local), GarageBand, Navigateur (WebKit), son, Internet, « Ouvrir avec » |
-| Ne marche pas | Spotlight et les recherches qui en dépendent, iCloud, App Store, la liste de Contacts, le glisser-déposer entre Linux et macOS |
+| Marche | TextEdit, Calculatrice, Aperçu, Échecs, Plans, Météo, Bourse, Moniteur d'activité, Mail (IMAP et SMTP, essayé avec un serveur local), GarageBand, Navigateur (WebKit), son, Internet, « Ouvrir avec », glisser-déposer de Linux vers macOS |
+| Ne marche pas | Spotlight et les recherches qui en dépendent, iCloud, App Store, la liste de Contacts, le glisser-déposer de macOS vers Linux |
 | Sans carte NVIDIA | Les applications ordinaires s'affichent, celles qui exigent Metal (GarageBand…) non |
 | Langue | Les applications macOS suivent la langue et le clavier du système (essayé en français, anglais et allemand) ; l'installateur et le Launcher sont en français ou en anglais |
 

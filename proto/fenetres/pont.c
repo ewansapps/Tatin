@@ -169,6 +169,22 @@ static int hb(const struct vue *v) { return v->genre == G_FENETRE && !(v->f.etat
 static struct vue *racine(struct vue *v) { while (v && v->parent) v = v->parent; return v; }
 static struct vue *vue_de(struct wl_surface *s) { return s ? wl_surface_get_user_data(s) : NULL; }
 
+/* glisser-déposer de Linux vers macOS (voir glisse_avancer) */
+enum { G_RIEN, G_LECTURE, G_CHEMINS, G_SOURCE, G_POSEE, G_APPUI, G_COURS, G_ANNULE, G_LACHE, G_REFUS };
+static struct {
+    int etat;
+    double limite, date;
+    struct wl_data_offer *o;         /* offre en cours de survol ou de dépôt */
+    struct vue *v;                   /* surface survolée */
+    struct app *a; uint32_t num;
+    double x, y; int X, Y;
+    bool pose, perdue;               /* lâché par l'utilisateur ; sorti de la fenêtre, ou la fenêtre a disparu */
+    double quitte;                   /* depuis cet instant */
+    int aide, tube;                  /* tools/fichiers.py */
+    char *d; size_t n, cap;          /* sa réponse */
+} G;
+#define G_TIENT (G.etat >= G_APPUI && G.etat <= G_ANNULE) /* la souris de macOS est prise */
+
 /* point de la surface -> écran macOS */
 static void vers_mac(const struct vue *v, double x, double y, int *X, int *Y)
 {
@@ -328,6 +344,7 @@ static void fermer_vue(struct vue *v)
     if (sous == v) sous = NULL;
     if (focus == v) focus = NULL;
     if (tirage.v == v) { tirage.v = NULL; }
+    if (G.v == v) { G.v = NULL; G.perdue = true; G.quitte = ms(); }
     if (v->rappel) wl_callback_destroy(v->rappel);
     if (v->deco) zxdg_toplevel_decoration_v1_destroy(v->deco);
     if (v->pop) xdg_popup_destroy(v->pop);
@@ -467,6 +484,7 @@ static void oublier_app(int i)
     struct app *a = apps[i];
     for (int k = 0; k < MAX_VUE; k++) if (vues[k] && vues[k]->a == a) fermer_vue(vues[k]);
     if (attente_app == a) { attente_app = NULL; n_attente = 0; }
+    if (G.a == a) G.a = NULL;
     DIRE("application %u finie\n", a->pid);
     munmap(a->p, sizeof *a->p);
     /* fichiers laissés par une application tuée */
@@ -671,7 +689,7 @@ static void mettre_curseur(void)
 
 static void mouvement(void)
 {
-    if (!sous) return;
+    if (!sous || G_TIENT) return; /* un glissement de Linux tient la souris de macOS */
     int X, Y;
     vers_mac(sous, mx, my, &X, &Y);
     envoyer(1, X, Y, 0);
@@ -699,7 +717,7 @@ static void p_bouge(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_
 static void p_bouton(void *d, struct wl_pointer *p, uint32_t serie, uint32_t t, uint32_t bouton, uint32_t etat)
 {
     uint32_t b = bouton == BTN_LEFT ? 0 : bouton == BTN_RIGHT ? 1 : 2;
-    if (!sous) return;
+    if (!sous || G_TIENT) return;
     int X, Y;
     if (etat) {
         struct app *a = sous->a;
@@ -833,9 +851,10 @@ static const struct wl_seat_listener ecoute_seat = {s_capacites, s_nom};
 /* ---------------- presse-papiers ---------------- */
 
 #define N_TYPES 4
+static const char uris[] = "text/uri-list";
 static const char *const noms_mime[N_TYPES][4] = {
     {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"}, {"text/html"}, {"text/rtf", "application/rtf"}, {"image/png"}};
-struct offre { struct wl_data_offer *o; int rang[N_TYPES]; }; /* rang du meilleur nom proposé, -1 : absent */
+struct offre { struct wl_data_offer *o; int rang[N_TYPES]; bool uris; }; /* rang du meilleur nom proposé, -1 : absent */
 struct lecture { int fd; char *d; size_t n, cap; };
 static struct lecture lect[N_TYPES];
 static bool lect_cours; static double lect_fin;
@@ -848,6 +867,7 @@ static struct { char *d; size_t n; } copie[N_TYPES];
 static void o_type(void *d, struct wl_data_offer *o, const char *m)
 {
     struct offre *f = d;
+    if (!strcmp(m, uris)) f->uris = true;
     for (int i = 0; i < N_TYPES; i++) for (int k = 0; k < 4 && noms_mime[i][k]; k++)
         if (!strcmp(m, noms_mime[i][k]) && (f->rang[i] < 0 || k < f->rang[i])) f->rang[i] = k;
 }
@@ -863,11 +883,38 @@ static void d_offre(void *d, struct wl_data_device *x, struct wl_data_offer *o)
     wl_data_offer_add_listener(o, &ecoute_offre, f);
 }
 static void offre_finie(struct wl_data_offer *o) { if (o) { free(wl_data_offer_get_user_data(o)); wl_data_offer_destroy(o); } }
-static struct wl_data_offer *glisse;
-static void d_entre(void *d, struct wl_data_device *x, uint32_t s, struct wl_surface *f, wl_fixed_t a, wl_fixed_t b, struct wl_data_offer *o) { offre_finie(glisse); glisse = o; }
-static void d_sort(void *d, struct wl_data_device *x) { offre_finie(glisse); glisse = NULL; }
-static void d_bouge(void *d, struct wl_data_device *x, uint32_t t, wl_fixed_t a, wl_fixed_t b) { }
-static void d_pose(void *d, struct wl_data_device *x) { }
+
+/* Survol par un glissement de Linux : les données sont lues dès l'entrée (glisse_avancer), car macOS les veut au départ
+ * du sien. Passer d'une fenêtre à sa feuille donne une sortie et une nouvelle offre : le glissement macOS ne s'arrête
+ * donc qu'après RETOUR ms dehors, ou pour une autre application. */
+#define RETOUR 150
+static void d_entre(void *d, struct wl_data_device *x, uint32_t serie, struct wl_surface *f, wl_fixed_t a, wl_fixed_t b, struct wl_data_offer *o)
+{
+    if (!o) return;
+    if (G.pose) { offre_finie(o); return; } /* le dépôt précédent n'est pas fini */
+    offre_finie(G.o);
+    G.o = o; G.v = vue_de(f);
+    G.x = wl_fixed_to_double(a); G.y = wl_fixed_to_double(b);
+    struct offre *q = wl_data_offer_get_user_data(o);
+    const char *m = q->uris ? uris : NULL;
+    for (int i = 0; i < N_TYPES && !m; i++) if (q->rang[i] >= 0) m = noms_mime[i][q->rang[i]];
+    DIRE("glissement de Linux : %s\n", m ? m : "rien d'utilisable");
+    if (!m || !G.v) { wl_data_offer_accept(o, serie, NULL); offre_finie(o); G.o = NULL; return; }
+    wl_data_offer_accept(o, serie, m);
+    if (wl_data_offer_get_version(o) >= 3) wl_data_offer_set_actions(o, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+    if (!G.etat) return;
+    if (!G.perdue) { G.perdue = true; G.quitte = ms(); }
+    if (G.etat != G_ANNULE && G.etat != G_LACHE && G.v->a == G.a && ms() - G.quitte < RETOUR) G.perdue = false; /* le même, qui revient */
+}
+static void d_sort(void *d, struct wl_data_device *x)
+{
+    DIRE("glissement : sortie%s\n", G.pose ? " après dépôt" : "");
+    if (G.pose) return; /* certains compositeurs annoncent aussi la sortie après le dépôt */
+    offre_finie(G.o); G.o = NULL; G.v = NULL;
+    if (!G.perdue) { G.perdue = true; G.quitte = ms(); }
+}
+static void d_bouge(void *d, struct wl_data_device *x, uint32_t t, wl_fixed_t a, wl_fixed_t b) { if (!G.pose) { G.x = wl_fixed_to_double(a); G.y = wl_fixed_to_double(b); } }
+static void d_pose(void *d, struct wl_data_device *x) { DIRE("glissement : lâché\n"); if (G.o) G.pose = true; }
 
 static void lectures_abandonner(void)
 {
@@ -903,20 +950,30 @@ static bool ecrire_fichier(const char *nom, const char *d, size_t n)
     close(fd);
     return !n;
 }
+static bool lecture_suite(struct lecture *l) /* vrai : la suite n'est pas encore là */
+{
+    while (l->fd > 0) {
+        if (l->cap - l->n < 65536) { l->cap = l->cap ? l->cap * 2 : 131072; l->d = realloc(l->d, l->cap); }
+        ssize_t k = read(l->fd, l->d + l->n, l->cap - l->n);
+        if (k > 0) { l->n += (size_t)k; if (l->n <= PRESSE_MAX) continue; l->n = 0; }
+        else if (k < 0 && errno == EAGAIN) return true;
+        close(l->fd); l->fd = 0;
+    }
+    return false;
+}
+static void html_utf8(struct lecture *l) /* sans cela macOS lit le HTML en latin-1 */
+{
+    static const char m[] = "<meta charset=\"utf-8\">";
+    if (memmem(l->d, l->n, "charset", 7)) return;
+    char *q = malloc(l->n + sizeof m);
+    memcpy(q, m, sizeof m - 1); memcpy(q + sizeof m - 1, l->d, l->n);
+    free(l->d); l->d = q; l->n += sizeof m - 1; l->cap = l->n;
+}
 static void lectures_avancer(double t)
 {
     if (!lect_cours) return;
     bool attend = false;
-    for (int i = 0; i < N_TYPES; i++) {
-        struct lecture *l = &lect[i];
-        while (l->fd > 0) {
-            if (l->cap - l->n < 65536) { l->cap = l->cap ? l->cap * 2 : 131072; l->d = realloc(l->d, l->cap); }
-            ssize_t k = read(l->fd, l->d + l->n, l->cap - l->n);
-            if (k > 0) { l->n += (size_t)k; if (l->n <= PRESSE_MAX) continue; l->n = 0; }
-            else if (k < 0 && errno == EAGAIN) { attend = true; break; }
-            close(l->fd); l->fd = 0;
-        }
-    }
+    for (int i = 0; i < N_TYPES; i++) attend |= lecture_suite(&lect[i]);
     if (attend && t < lect_fin) return;
     uint64_t e = 1469598103934665603u;
     bool rien = true;
@@ -934,18 +991,196 @@ static void lectures_avancer(double t)
         for (int i = 0; i < N_TYPES; i++) if (lect[i].n) {
             char c[700];
             snprintf(c, sizeof c, "%s/linux-%u.%c", dossier, presse_num, PRESSE_LETTRES[i]);
-            if (i == 1 && !memmem(lect[i].d, lect[i].n, "charset", 7)) { /* sans cela macOS lit le HTML en latin-1 */
-                static const char m[] = "<meta charset=\"utf-8\">";
-                char *q = malloc(lect[i].n + sizeof m);
-                memcpy(q, m, sizeof m - 1); memcpy(q + sizeof m - 1, lect[i].d, lect[i].n);
-                free(lect[i].d); lect[i].d = q; lect[i].n += sizeof m - 1;
-            }
+            if (i == 1) html_utf8(&lect[i]);
             ecrire_fichier(c, lect[i].d, lect[i].n);
         }
         ordre(lect_app, C_PRESSE, 0, (int)presse_num, 0);
         DIRE("presse-papiers Linux -> macOS : texte %zu, html %zu, rtf %zu, png %zu\n", lect[0].n, lect[1].n, lect[2].n, lect[3].n);
     }
     lectures_abandonner();
+}
+
+/* ---------------- glisser-déposer de Linux vers macOS ---------------- */
+
+static struct lecture gl[N_TYPES + 1]; /* la dernière : text/uri-list */
+static int gl_x, gl_y; /* dernier point envoyé à macOS */
+
+static void glisse_lire(void)
+{
+    struct offre *f = wl_data_offer_get_user_data(G.o);
+    for (int i = 0; i <= N_TYPES; i++) {
+        int p[2];
+        if ((i < N_TYPES ? f->uris || f->rang[i] < 0 : !f->uris) || pipe2(p, O_CLOEXEC)) continue;
+        wl_data_offer_receive(G.o, i < N_TYPES ? noms_mime[i][f->rang[i]] : uris, p[1]);
+        close(p[1]);
+        fcntl(p[0], F_SETFL, O_NONBLOCK);
+        gl[i].fd = p[0];
+    }
+}
+static void glisse_jeter(void) { for (int i = 0; i <= N_TYPES; i++) { if (gl[i].fd > 0) close(gl[i].fd); free(gl[i].d); memset(&gl[i], 0, sizeof gl[i]); } }
+
+/* chemins macOS des fichiers : tools/fichiers.py copie au besoin ceux que macOS ne voit pas */
+static bool glisse_aide(void)
+{
+    char c[700];
+    ssize_t k = readlink("/proc/self/exe", c, sizeof c - 20);
+    int p[2];
+    if (k <= 0) return false;
+    c[k] = 0;
+    strcpy(strrchr(c, '/') + 1, "fichiers.py");
+    int e = memfd_create("uris", MFD_CLOEXEC);
+    if (e < 0) return false;
+    if (write(e, gl[N_TYPES].d, gl[N_TYPES].n) != (ssize_t)gl[N_TYPES].n || lseek(e, 0, SEEK_SET) || pipe2(p, O_CLOEXEC)) { close(e); return false; }
+    int f = fork();
+    if (!f) {
+        signal(SIGCHLD, SIG_DFL); signal(SIGPIPE, SIG_DFL);
+        dup2(e, 0); dup2(p[1], 1);
+        execlp("python3", "python3", "-I", c, "--glisser", (char *)NULL);
+        _exit(127);
+    }
+    close(e); close(p[1]);
+    if (f < 0) { close(p[0]); return false; }
+    fcntl(p[0], F_SETFL, O_NONBLOCK);
+    G.aide = f; G.tube = p[0];
+    return true;
+}
+/* ses éléments : lettre, valeur, octet nul */
+static void glisse_elements(char lettre, void (*faire)(const char *))
+{
+    for (char *q = G.d, *fin = G.d + G.n, *z; q && q < fin && (z = memchr(q, 0, (size_t)(fin - q))); q = z + 1) if (*q == lettre) faire(q + 1);
+}
+static void effacer_copie(const char *c) { unlink(c); }
+static void prevenir(const char *m)
+{
+    if (!fork()) { execlp("notify-send", "notify-send", "-a", "Tatin", "-i", "computer", "macOS", m, (char *)NULL); _exit(127); }
+}
+static bool glisse_ecrire(void) /* « glisse-<n>.* » pour le module ; faux : rien à donner */
+{
+    char c[700];
+    bool rien = true;
+    G.num++;
+    if (G.n) {
+        char *l = malloc(G.n);
+        size_t n = 0;
+        for (char *q = G.d, *fin = G.d + G.n, *z; q < fin && (z = memchr(q, 0, (size_t)(fin - q))); q = z + 1)
+            if (*q == 'F' || *q == 'U') { memcpy(l + n, q, (size_t)(z + 1 - q)); n += (size_t)(z + 1 - q); }
+        snprintf(c, sizeof c, "%s/glisse-%u.l", dossier, G.num);
+        if (n && ecrire_fichier(c, l, n)) rien = false;
+        free(l);
+    } else for (int i = 0; i < N_TYPES; i++) if (gl[i].n) {
+        if (i == 1) html_utf8(&gl[i]);
+        snprintf(c, sizeof c, "%s/glisse-%u.%c", dossier, G.num, PRESSE_LETTRES[i]);
+        if (ecrire_fichier(c, gl[i].d, gl[i].n)) rien = false;
+    }
+    return !rien;
+}
+static void glisse_fin(bool pris, bool effacer) /* effacer : les copies de fichiers n'ont pas servi */
+{
+    DIRE("glissement fini : %s\n", pris ? "déposé" : "sans dépôt");
+    if (effacer) glisse_elements('C', effacer_copie);
+    if (G.pose) {
+        glisse_elements('M', prevenir);
+        if (pris && G.o && wl_data_offer_get_version(G.o) >= 3) wl_data_offer_finish(G.o);
+        offre_finie(G.o); G.o = NULL; G.v = NULL;
+    }
+    glisse_jeter();
+    free(G.d); G.d = NULL; G.n = G.cap = 0;
+    G.a = NULL; G.pose = false; G.etat = G_RIEN;
+    sorti = ms();
+}
+static void glisse_passer(int etat, double t, double delai) { G.etat = etat; G.date = t; G.limite = t + delai; DIRE("glissement : étape %d\n", etat); }
+static bool glisse_dit(uint32_t etat) { return G.a && __atomic_load_n(&G.a->p->glisse_vu, __ATOMIC_ACQUIRE) == G.num && G.a->p->glisse_etat >= etat; }
+static void glisse_lacher(double t) { tuyau((struct rec){3, G.X, G.Y, 0}); glisse_passer(G_LACHE, t, 60000); }
+
+static void glisse_avancer(double t)
+{
+    if (G.etat == G_RIEN) {
+        if (!G.o || !G.v) return;
+        if (boutons || n_attente) return;
+        G.perdue = false; G.a = G.v->a;
+        glisse_lire();
+        ordre(G.a, C_DEVANT, racine(G.v)->id, 0, 0);
+        glisse_passer(G_LECTURE, t, 5000);
+        return;
+    }
+    if (G.v && !G.perdue) { /* position dans macOS ; sur la barre des menus, rien à déposer : au bord de la fenêtre */
+        int b = hb(G.v);
+        G.X = G.v->f.x + (int)G.x; G.Y = G.v->f.y + (G.y < b ? 0 : (int)G.y - b);
+    }
+    if (G.perdue && G.a && !G.pose && t - G.quitte < RETOUR && (!G.v || G.v->a == G.a) && G.etat < G_ANNULE) return;
+    bool fin = G.perdue || !G.a;
+    switch (G.etat) {
+    case G_LECTURE: {
+        bool attend = false;
+        for (int i = 0; i <= N_TYPES; i++) attend |= lecture_suite(&gl[i]);
+        if (fin) { glisse_fin(false, true); return; }
+        if (attend && t < G.limite) return;
+        for (int i = 0; i <= N_TYPES; i++) if (gl[i].fd > 0) gl[i].n = 0; /* incomplet */
+        if (gl[N_TYPES].n) { if (glisse_aide()) glisse_passer(G_CHEMINS, t, 0); else glisse_passer(G_REFUS, t, 0); return; }
+        break;
+    }
+    case G_CHEMINS: {
+        if (fin && G.aide) { kill(G.aide, SIGTERM); G.aide = 0; } /* puis lire jusqu'au bout : les copies sont à effacer */
+        for (;;) {
+            if (G.cap - G.n < 4096) { G.cap = G.cap ? G.cap * 2 : 16384; G.d = realloc(G.d, G.cap); }
+            ssize_t k = read(G.tube, G.d + G.n, G.cap - G.n);
+            if (k > 0) { G.n += (size_t)k; continue; }
+            if (k < 0 && errno == EAGAIN) return;
+            break;
+        }
+        close(G.tube); G.tube = 0; G.aide = 0;
+        if (fin) { glisse_fin(false, true); return; }
+        break;
+    }
+    case G_SOURCE: /* la source se pose sous le pointeur */
+        if (fin) { if (G.a) { G.a->p->glisse = 0; ordre(G.a, C_GLISSE, 0, 0, 0); } glisse_fin(false, true); return; }
+        if (glisse_dit(GL_FINI) || t > G.limite) { glisse_passer(G_REFUS, t, 0); return; }
+        if (!glisse_dit(GL_PRET)) return;
+        tuyau((struct rec){1, gl_x, gl_y, 0});
+        glisse_passer(G_POSEE, t, 0);
+        return;
+    case G_POSEE: /* le temps que WindowServer l'affiche */
+        if (t - G.date < 40) return;
+        tuyau((struct rec){2, gl_x, gl_y, 0});
+        glisse_passer(G_APPUI, t, 3000);
+        return;
+    case G_APPUI:
+        if (!G.a || glisse_dit(GL_FINI) || t > G.limite) { /* le glissement n'a pas commencé */
+            tuyau((struct rec){3, gl_x, gl_y, 0});
+            if (G.a) { G.a->p->glisse = 0; ordre(G.a, C_GLISSE, 0, 0, 0); }
+            glisse_passer(G_REFUS, t, 0);
+            return;
+        }
+        if (glisse_dit(GL_PARTI)) { glisse_passer(G_COURS, t, 0); gl_x = gl_y = -1; }
+        return;
+    case G_COURS:
+        if (!G.a || glisse_dit(GL_FINI)) { glisse_lacher(t); return; }
+        if (G.perdue) { /* abandon : lâcher sur la barre des menus, qui n'accepte rien (Échap ne suffit pas) */
+            G.Y = 2;
+            tuyau((struct rec){1, G.X, G.Y, 0});
+            glisse_passer(G_ANNULE, t, 0);
+            return;
+        }
+        if (G.X != gl_x || G.Y != gl_y) { gl_x = G.X; gl_y = G.Y; G.date = t; tuyau((struct rec){1, gl_x, gl_y, 0}); }
+        else if (G.pose && t - G.date > 120) glisse_lacher(t); /* la vue visée a vu passer le dernier mouvement */
+        return;
+    case G_ANNULE:
+        if (t - G.date > 120) glisse_lacher(t);
+        return;
+    case G_LACHE: /* le dépôt peut être long (gros fichier) */
+        if (!G.a || t > G.limite) glisse_fin(false, false);
+        else if (glisse_dit(GL_FINI)) glisse_fin(G.pose && G.a->p->glisse_op, !G.a->p->glisse_op);
+        return;
+    case G_REFUS: /* rien à déposer : le dire si l'utilisateur lâche */
+        if (G.pose || fin) glisse_fin(false, true);
+        return;
+    }
+    /* données prêtes */
+    if (!glisse_ecrire()) { glisse_passer(G_REFUS, t, 0); return; }
+    gl_x = G.X; gl_y = G.Y;
+    G.a->p->glisse = G.num;
+    ordre(G.a, C_GLISSE, 0, gl_x, gl_y);
+    glisse_passer(G_SOURCE, t, 3000);
 }
 
 static void src_cible(void *d, struct wl_data_source *s, const char *m) { }
@@ -1175,13 +1410,14 @@ int main(int argc, char **argv)
             }
             dessiner(v);
         }
-        if (sorti > 0 && !sous && !boutons && ecran_vu && t - sorti > 200) { /* ranger le pointeur macOS hors de la barre des menus (il y serait photographié) */
+        if (sorti > 0 && !sous && !boutons && G.etat < G_SOURCE && ecran_vu && t - sorti > 200) { /* ranger le pointeur macOS hors de la barre des menus (il y serait photographié) */
             uint32_t e[2];
             memcpy(e, ecran + 8, 8);
             envoyer(1, (int)e[0] / ech_ecran - 1, (int)e[1] / 2 / ech_ecran, 0);
             sorti = 0;
         }
         lectures_avancer(t);
+        glisse_avancer(t);
         vider_attente(false);
         mettre_curseur();
         if (rep_touche && t >= rep_prochaine && focus) {

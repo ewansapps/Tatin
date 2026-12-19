@@ -5,16 +5,19 @@
 #define PARTAGE_H
 #include <stdint.h>
 #define PARTAGE_MAGIC 0x4e45464fu /* « OFEN » */
-#define PARTAGE_VERSION 3u
+#define PARTAGE_VERSION 4u
 #define MAX_FEN 48
 #define MAX_CMD 64
 
 enum { G_FENETRE = 1, G_POPUP = 2 };
 enum { F_CLE = 1, F_REDIM = 2, F_REDUITE = 4, F_PLEIN = 8, F_MENU = 16, F_FEUILLE = 32 };
 enum { CUR_FLECHE, CUR_TEXTE, CUR_MAIN, CUR_EO, CUR_NS, CUR_CROIX, CUR_PRISE, CUR_TIENT, CUR_INTERDIT };
-enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE };
+enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE, C_GLISSE };
 /* Presse-papiers, une lettre par type : texte, html, rtf, png. « linux-<n>.<lettre> » : de Linux vers macOS (C_PRESSE,
  * a = n) ; « mac-<n>.<lettre> » : de macOS vers Linux (n = champ presse). Le lecteur efface le fichier. */
+/* Glisser-déposer de Linux vers macOS : « glisse-<n>.l » (suite de « F<chemin macOS> » ou « U<adresse> », chacun fini par un
+ * octet nul) ou « glisse-<n>.<lettre> », puis C_GLISSE (a, b : point de l'écran macOS). */
+enum { GL_PRET = 1, GL_PARTI, GL_FINI }; /* source posée sous le pointeur ; glissement macOS en cours ; terminé */
 #define PRESSE_LETTRES "thrp"
 #define PRESSE_MAX (64u << 20)
 
@@ -36,6 +39,9 @@ struct partage {
     uint32_t demande;                   /* Linux : « l'écran a changé, recapture » */
     uint32_t cmd_ecrit, cmd_lu;
     uint32_t presse;                    /* numéro (changeCount) du contenu copié dans macOS, prêt à lire */
+    uint32_t glisse;                    /* numéro du glissement demandé par le pont */
+    uint32_t glisse_vu, glisse_etat;    /* réponse de l'application : numéro, GL_* */
+    uint32_t glisse_op;                 /* à la fin : opération choisie par la vue qui a reçu le dépôt, 0 : refusé */
     char nom[64], ident[128];
     struct cmd cmds[MAX_CMD];
     struct fen f[MAX_FEN];
