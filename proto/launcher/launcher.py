@@ -464,10 +464,9 @@ class Fenetre(Adw.ApplicationWindow):
 
             def travail():
                 r = [installation.installer(a) for a in choix]
-                if montrer:
-                    for a in r:
-                        a.montrer()
-                    catalogue.actualiser_menu()
+                for a in r:
+                    a.regler(menu=montrer or None)
+                catalogue.actualiser_menu()
                 return r
 
             def fini(r):
@@ -495,7 +494,7 @@ class Fenetre(Adw.ApplicationWindow):
                         return False # pas de corbeille sur ce disque
                 else:
                     shutil.rmtree(app.chemin)
-                app.cacher()
+                app.oublier()
                 catalogue.actualiser_menu()
                 return True
 

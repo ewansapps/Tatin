@@ -75,13 +75,12 @@ class App:
 
     def regler(self, menu=None, ouvre=None):
         """Présence dans le menu de Linux et dans « Ouvrir avec » (None : inchangé). Une application seulement dans
-        « Ouvrir avec » a une entrée marquée NoDisplay. Une application ajoutée au menu ouvre aussi ses fichiers."""
+        « Ouvrir avec », ou nulle part, a une entrée marquée NoDisplay : invisible dans les menus, elle donne aux docks et
+        barres des tâches le nom et l'icône de ses fenêtres. Une application ajoutée au menu ouvre aussi ses fichiers."""
         if menu and not self.dans_menu and ouvre is None:
             ouvre = True
         menu, ouvre = self.dans_menu if menu is None else menu, self.ouvre_avec if ouvre is None else ouvre
         mimes = types_fichiers.a_declarer(self.types) if ouvre else []
-        if not menu and not mimes:
-            return self.cacher()
         ENTREES.mkdir(parents=True, exist_ok=True)
         source = self.icone()
         if source:
@@ -117,7 +116,7 @@ Exec={lance} --arret
     def montrer(self):
         self.regler(menu=True)
 
-    def cacher(self):
+    def oublier(self):
         for f in [self.entree, *ICONES.glob(f'*/apps/{self.cle}.png')]:
             f.unlink(missing_ok=True)
 
@@ -187,6 +186,25 @@ def actualiser_menu():
         subprocess.run(['gtk-update-icon-cache', '-q', '-f', str(ICONES)], check=False)
 
 
+def completer():
+    """Entrée cachée pour chaque application qui n'en a pas, et retrait de celles d'applications disparues. À faire avant
+    l'ouverture des fenêtres : GNOME ne cherche l'icône d'une fenêtre qu'à son apparition. Renvoie vrai si quelque chose a changé."""
+    apps = lister()
+    if not apps: # fichiers d'Apple absents : ne rien conclure
+        return False
+    neuves = [a for a in apps if not a.entree.exists()]
+    for a in neuves:
+        a.regler()
+    connues, perdues = {a.cle for a in apps}, 0
+    for f in ENTREES.glob('openmac-*.desktop'):
+        if f.stem not in connues:
+            a = App(f, f.stem.removeprefix('openmac-'), '', {})
+            if not a.dans_menu and not a.ouvre_avec: # jamais un choix de l'utilisateur
+                a.oublier()
+                perdues += 1
+    return bool(neuves or perdues)
+
+
 def installer_launcher():
     """Met le Launcher lui-même dans le menu de Linux."""
     ENTREES.mkdir(parents=True, exist_ok=True)
@@ -217,6 +235,6 @@ Terminal=false
 def retirer_tout():
     n = 0
     for f in [*ENTREES.glob('openmac-*.desktop'), *ICONES.glob('*/apps/openmac-*.png')]:
+        n += f.suffix == '.desktop' and 'NoDisplay=true' not in f.read_text(errors='replace')
         f.unlink()
-        n += f.suffix == '.desktop'
     return n

@@ -52,6 +52,7 @@ if ! vivante && [ -z "$bureau" ]; then # bureau macOS complet déjà ouvert : l'
     dire "macOS" "$(T "Ubuntu bloque Tatin (son dossier a peut-être été déplacé). Lance dans un terminal :" "Ubuntu blocks Tatin (its folder may have been moved). Run this in a terminal:") sudo bash $(printf %q "$(realpath ../scripts/ubuntu-apparmor.sh)")"; exit 1
   fi
   dire "$titre" "$(T "Démarrage de macOS en arrière-plan (30 à 60 secondes la première fois)…" "Starting macOS in the background (30 to 60 seconds the first time)…")"
+  python3 tools/menu.py --fiches </dev/null >/dev/null 2>&1 9>&- & # nom et icône des fenêtres dans les docks et barres des tâches
   rm -f "$J/application.log" "$OPENMAC_ECRAN" "$PID.pret"
   [ ! -d "$FEN" ] || find "$FEN" -maxdepth 1 -type f -delete # restes d'une session tuée, avant que le pont ne les lise
   export REPOS=${REPOS:-60}
