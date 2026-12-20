@@ -19,7 +19,7 @@ for f in "$@"; do
     surface) l="CoreFoundation IOSurface" ;;
     metal|metalfill) l="CoreFoundation Metal libobjc" ;;
     metalfen) l="libobjc AppKit CoreFoundation Metal" ;;
-    bootstrap|dispatch|fiche|fichechemin|hello|jeton|kq|machmsg|mainq|pont|psynch|psynch2|sources|threads|threads_noprint|xpcerr|xpcpipe) l= ;;
+    bootstrap|dispatch|fiche|fichechemin|hello|jeton|kq|machmsg|mainq|pont|psynch|psynch2|reserve|sources|threads|threads_noprint|xpcerr|xpcpipe) l= ;;
     *) l="libobjc AppKit" ;;
   esac
   ../sdk/cc-mac -O1 -o "$D/$n.n" "$f" stub/libSystem.tbd $(printf 'stub/%s.tbd ' $l | grep -v '/\.tbd')

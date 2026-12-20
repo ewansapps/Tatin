@@ -68,6 +68,7 @@ for i in $(seq 1 "$N"); do
   check "threads #$i"  "compteur = 400000"   /opt/tests/threads
   check "dispatch #$i" "sémaphore : ok"      /opt/tests/dispatch
   check "kqueue #$i"   "dispatch_after : ok" /opt/tests/kq
+  check "réserve #$i"  "réserve : ok"       /opt/tests/reserve
   check "sources #$i"  "-> ok"               /opt/tests/sources
   check "machmsg #$i"  "IPC Mach : ok"       /opt/tests/machmsg
   check "mainq #$i"    "messages : ok"       /opt/tests/mainq

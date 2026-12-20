@@ -324,6 +324,7 @@ construire "chargeur openmac (noyau XNU émulé)" "openmac loader (emulated XNU 
 construire "mode fenêtres (Wayland)" "window mode (Wayland)" "$P/fenetres/construire.sh"
 construire "pilote audio" "audio driver" "$P/son/construire.sh"
 construire "service de noms (Internet)" "name service (Internet)" "$P/reseau/construire.sh"
+construire "tâches de fond (recherche dans Mail)" "background tasks (search in Mail)" "$P/taches/construire.sh"
 construire "Navigateur" "Navigateur (web browser)" "$P/navigateur/construire.sh"
 construire "programmes de test" "test programs" "$P/tests/construire.sh"
 compiler() { # nom français, nom anglais, bibliothèque, programme de proto/tools

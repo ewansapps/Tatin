@@ -89,6 +89,8 @@ def commande(nom):
         return [nom, 'com.apple.midiserver.io'], ['-e', 'XPC_SERVICE_NAME=' + nom], F + 'Frameworks/CoreMIDI.framework/MIDIServer'
     if nom == 'com.apple.dnssd.service' and os.environ.get('RESEAU') != '0':  # noms de sites pour NSURLSession (reseau/dnssd.c)
         return [nom], ['-e', 'XPC_SERVICE_NAME=' + nom], '/Library/OpenMac/dnssd'
+    if nom == 'com.apple.xpc.activity.unmanaged':  # tâches de fond des applications (taches/taches.c)
+        return [nom], ['-e', 'XPC_SERVICE_NAME=' + nom], '/Library/OpenMac/taches'
     if re.fullmatch(r'\S+-xpc \(Apple\)_OpenStep', nom):
         return [nom], ['-e', 'XPC_SERVICE_NAME=com.apple.applespell'], SPELL
     return None

@@ -52,7 +52,10 @@
 
 #define WQ_STACK_SIZE (512u << 10)
 #define WQ_GUARD 4096u
-#define WQ_MAX_THREADS 64
+/* Comme XNU : 512 threads en tout, dont 64 pour les travaux ordinaires (sans « overcommit »). Si ceux-ci se bloquent
+ * tous, les files et workloops dont ils dépendent trouvent encore un thread (Mail, 1500 notifications d'un coup). */
+#define WQ_MAX_THREADS 512
+#define WQ_MAX_ORDINAIRES 64
 
 extern uint64_t reg_wqthread;
 extern uint32_t reg_tsd_offset, reg_pthread_size;
@@ -69,6 +72,12 @@ struct req {
 static struct req pending[64]; /* file circulaire */
 static unsigned head, count;
 static int idle, total;
+static int ordinaires;                                  /* travaux ordinaires en cours ou confiés à un thread */
+static uint32_t att_ord[1024]; static unsigned tete_ord, n_ord; /* ceux qui attendent : leurs drapeaux suffisent */
+static bool ordinaire(const struct req *rq)
+{
+    return !(rq->flags & (WQ_FLAG_THREAD_OVERCOMMIT | WQ_FLAG_THREAD_KEVENT | WQ_FLAG_THREAD_WORKLOOP | WQ_FLAG_THREAD_EVENT_MANAGER));
+}
 
 /* Un thread de workqueue : pthread, pile et port fixés à sa création. */
 /* Gestionnaire d'événements : comme dans XNU, un seul thread à la fois ;
@@ -82,6 +91,7 @@ struct wq_thread {
     bool started;      /* déjà entré dans le code Apple (relances : REUSE) */
     void *wl;          /* workloop auquel le thread est lié, ou NULL */
     uint32_t wl_flags;
+    bool ordinaire;    /* sert un travail ordinaire (limité à WQ_MAX_ORDINAIRES) */
     bool mgr; /* sert une demande du gestionnaire d'événements */
 };
 static __thread struct wq_thread *t_wq;
@@ -181,6 +191,18 @@ static __attribute__((noreturn)) void serve(struct wq_thread *w, const struct re
         pthread_mutex_unlock(&lock);
     }
     w->mgr = false;
+    if (!have && w->ordinaire) { /* travail ordinaire fini : au suivant, ou sa place est libérée */
+        pthread_mutex_lock(&lock);
+        if (n_ord) {
+            rq.flags = att_ord[tete_ord];
+            rq.n = 0;
+            rq.wl = NULL;
+            tete_ord = (tete_ord + 1) % 1024;
+            n_ord--;
+            have = true;
+        } else ordinaires--;
+        pthread_mutex_unlock(&lock);
+    }
     for (;;) {
         if (!have) {
             pthread_mutex_lock(&lock);
@@ -197,6 +219,7 @@ static __attribute__((noreturn)) void serve(struct wq_thread *w, const struct re
         }
     }
     w->mgr = (rq.flags & WQ_FLAG_THREAD_EVENT_MANAGER) != 0;
+    w->ordinaire = ordinaire(&rq);
     enter_wqthread(w, &rq, w->started ? WQ_FLAG_THREAD_REUSE : 0);
 }
 
@@ -247,6 +270,14 @@ static void submit_locked(const struct req *rq)
             return;
         }
         mgr_busy = true;
+    }
+    if (ordinaire(rq)) {
+        if (ordinaires >= WQ_MAX_ORDINAIRES) {
+            if (n_ord < 1024) att_ord[(tete_ord + n_ord++) % 1024] = rq->flags;
+            else LOG(0, "workqueue saturée : demande perdue\n");
+            return;
+        }
+        ordinaires++;
     }
     if (idle > (int)count && count < 64) {
         pending[(head + count) % 64] = *rq;

@@ -1169,6 +1169,7 @@ void bsd_syscall(int num, struct sc *s)
     case 9: SYS(link(path_to_host(STR(0), hb, sizeof hb), path_to_host(STR(1), hb2, sizeof hb2))); break;
     case 485: SYS(write((int)A(0), PTR(2), A(3))); break;                     /* guarded_write_np(fd, garde, …) */
     case 487: SYS(writev((int)A(0), PTR(2), (int)A(3))); break;               /* guarded_writev_np */
+    case 494: s->err = 3; break; /* persona : aucun processus n'en a (ESRCH) */
     case 242: s->err = 25; break; /* fsctl : commandes propres à APFS, refusées (ENOTTY) */
     case 348: case 349: { /* __pthread_chdir(chemin), __pthread_fchdir(fd) : dossier courant propre au fil (index de Spotlight).
                           * fd -1 : retour à celui du processus. */
