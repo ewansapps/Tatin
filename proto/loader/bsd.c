@@ -136,8 +136,8 @@ static void do_fcntl(struct sc *s)
     case 3: SYS(fcntl(fd, F_GETFL)); if (!s->err) s->rv = oflags_to_darwin((int)s->rv); break;
     case 4: SYS(fcntl(fd, F_SETFL, oflags_to_linux((int)A(2)))); break;
     case 67: SYS(fcntl(fd, F_DUPFD_CLOEXEC, (long)A(2))); break;
-    case 48: /* F_NOCACHE */ case 98: /* F_CHECK_LV */ s->rv = 0; break;
-    case 51: /* F_FULLFSYNC */ SYS(fsync(fd)); break;
+    case 44: /* F_RDADVISE */ case 48: /* F_NOCACHE */ case 98: /* F_CHECK_LV */ s->rv = 0; break;
+    case 51: case 85: /* F_FULLFSYNC, F_BARRIERFSYNC */ SYS(fsync(fd)); break;
     case 50: { /* F_GETPATH */
         char lk[64], host[PATH_MAX];
         snprintf(lk, sizeof lk, "/proc/thread-self/fd/%d", fd);
@@ -1161,6 +1161,32 @@ void bsd_syscall(int num, struct sc *s)
     }
     case 12: SYS(chdir(path_to_host(STR(0), hb, sizeof hb))); break;
     case 13: SYS(fchdir((int)A(0))); break;
+    case 65: case 405: { /* msync : MS_SYNC vaut 0x10 chez Apple ; adresse ramenée au début de page, comme XNU */
+        uint64_t d = A(0) & 0xfff;
+        SYS(msync((void *)(A(0) - d), A(1) + d, (A(2) & 3) | (A(2) & 0x10 ? MS_SYNC : 0)));
+        break;
+    }
+    case 9: SYS(link(path_to_host(STR(0), hb, sizeof hb), path_to_host(STR(1), hb2, sizeof hb2))); break;
+    case 485: SYS(write((int)A(0), PTR(2), A(3))); break;                     /* guarded_write_np(fd, garde, …) */
+    case 487: SYS(writev((int)A(0), PTR(2), (int)A(3))); break;               /* guarded_writev_np */
+    case 242: s->err = 25; break; /* fsctl : commandes propres à APFS, refusées (ENOTTY) */
+    case 348: case 349: { /* __pthread_chdir(chemin), __pthread_fchdir(fd) : dossier courant propre au fil (index de Spotlight).
+                          * fd -1 : retour à celui du processus. */
+        static __thread int processus = -1; /* dossier du processus, gardé tant que le fil a le sien */
+        if (num == 349 && (int)A(0) == -1) {
+            if (processus >= 0) { SYS(fchdir(processus)); close(processus); processus = -1; }
+            else s->err = EINVAL;
+            break;
+        }
+        if (processus < 0) {
+            int p = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
+            if (syscall(SYS_unshare, 0x200 /* CLONE_FS */)) { if (p >= 0) close(p); s->err = EINVAL; break; }
+            processus = p;
+        }
+        if (num == 348) SYS(chdir(path_to_host(STR(0), hb, sizeof hb)));
+        else SYS(fchdir((int)A(0)));
+        break;
+    }
     case 136: SYS(mkdir(path_to_host(STR(0), hb, sizeof hb), (mode_t)A(1))); break;
     case 475: /* mkdirat(dirfd, chemin, mode) */
         SYS(mkdirat(atfd_to_linux((int)A(0)), path_to_host(STR(1), hb, sizeof hb), (mode_t)A(2))); break;

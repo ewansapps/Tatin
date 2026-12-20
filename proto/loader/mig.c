@@ -941,6 +941,21 @@ uint32_t mig_handle(const void *msg, uint32_t size, void *reply, uint32_t cap)
         /* thread_set_exception_ports : accepté (WebKit s'arrête en cas de refus),
          * mais les exceptions restent remises sous forme de signaux */
         len = reply_error(h, out, 0);
+    } else if (kobj == KOBJ_THREAD && h->id == 3614) {
+        /* thread_get_exception_ports : aucun gestionnaire posé, soit une seule ligne pour toutes les exceptions demandées
+         * (corespotlightd l'exige avant de lire son index). Réponse : 32 descripteurs de ports, puis masques,
+         * comportements et variantes. */
+        uint32_t masque = (uint32_t)((const int32_t *)simple_args(h))[0], n = 1;
+        uint8_t *b = reply_begin(h, out, 4 + 32 * 12 + 8 + 4 + 12);
+        ((struct msg_header *)out)->bits |= 0x80000000u;
+        memset(b, 0, 4 + 32 * 12 + 8 + 4 + 12);
+        uint32_t desc = 32;
+        memcpy(b, &desc, 4);
+        for (int i = 0; i < 32; i++) b[4 + 12 * i + 10] = 17; /* MOVE_SEND */
+        b += 4 + 32 * 12 + 8;
+        memcpy(b, &n, 4);
+        memcpy(b + 4, &masque, 4);
+        len = sizeof(struct msg_header) + 4 + 32 * 12 + 8 + 4 + 12;
     } else if (kobj == KOBJ_THREAD && h->id == 3605) {
         /* thread_suspend sur soi-même : le thread s'arrête pour de bon (HIExceptions
          * s'en sert comme simple trace). Autre thread : non géré. */

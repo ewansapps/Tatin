@@ -1047,3 +1047,14 @@ Essayé dans un Hyprland imbriqué (`tests/banc-fenetres/source.py`, GTK 4) : Te
 - La fenêtre source ou d'accueil n'est annoncée prête que lorsque macOS l'affiche au bon endroit (`publier`) : l'appui simulé partait parfois trop tôt, dans GarageBand.
 - Trois défauts plus anciens corrigés au passage : GarageBand **quittait tout seul** en ouvrant un projet (le pont le croyait sans fenêtre, donc fermé : voir `occupe` et le délai de 6 s) ; son écran de démarrage restait affiché avec un projet sur une moitié d'écran ; une fenêtre agrandie puis réduite avant que macOS ait obéi gardait la mauvaise taille (`env_l`, `env_h`).
 - Essayé sous Hyprland avec Nautilus et une cible GTK (`tests/banc-fenetres/cible.py`). Un PDF glissé d'Aperçu vers la barre d'onglets d'un navigateur Linux s'ouvre aussi (essai à la vraie souris, 20 décembre). Pas essayés : KDE, GNOME, Mail. Une image incorporée à un texte de TextEdit ne sort pas (jamais réussi).
+
+## Spotlight des applications (20 décembre 2026)
+
+macOS a deux moteurs : `corespotlightd` (contenu des applications) et `mds` (fichiers du disque).
+
+- **`corespotlightd` marche** : lancé à la demande (`tools/lanceur.py`), index dans `~/Library/Metadata/CoreSpotlight`. Avec `-U`, comme les applications : sinon « Caller uid doesn't match daemon uid » et suppressions refusées (CSIndexErrorDomain -1003).
+- Ajouts au chargeur : `thread_get_exception_ports` (3614), `__pthread_chdir`/`__pthread_fchdir` (dossier courant par fil : `unshare(CLONE_FS)`), `msync`, `link`, `guarded_write_np`, `guarded_writev_np`, `fsctl` (refusé), F_BARRIERFSYNC, F_RDADVISE.
+- Un client doit avoir une identité : celle de sa signature (csops 11). Programme non signé : refusé sans réponse.
+- Vérifié : `tests/spotlight.c` (hors `run-all.sh` : il lui faut une session et un paquet .app signé), puis Notes, index vide et redémarrage compris. Essai témoin sans le moteur : « Aucun résultat ».
+- **Mail** : ne remplit pas l'index. Il confie ce travail à `xpc_activity` (service `com.apple.xpc.activity.unmanaged`, de UserEventAgent). Protocole observé : le client envoie `{name, _SequenceNumber, critères}` puis `{state: 1}` ; répondre `{name, XPCEventName, XPCEventStreamName, _SequenceNumber, _ReplyEndpoint, state: 2}` démarre la tâche (« begin_running ») sans appeler son bloc. Le réglage `IndexingTurboMode` ne suffit pas.
+- **Fichiers** : `mds` s'arrête sur une instruction illégale à l'entrée même de `main` (fichier intact, empreintes de signature vérifiées). Cause inconnue. `mds_stores` et les autres programmes démarrent.

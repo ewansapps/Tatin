@@ -44,6 +44,8 @@ DEMONS = {'com.apple.trustd': 'com.apple.trustd',
           'com.apple.email.maild': 'com.apple.email.maild',  # messages de Mail
           **{f'com.apple.accountsd.{n}': 'com.apple.accountsd' for n in ('accountmanager', 'oauthsigner')},  # comptes Internet
           'com.apple.containermanagerd': 'com.apple.containermanagerd',
+          # Spotlight des applications : index de leur contenu (Mail, Notes…) et recherche ; même uid qu'elles, sinon il refuse
+          **{n: 'com.apple.corespotlightd' for n in ('com.apple.spotlight.IndexAgent', 'com.apple.spotlight.SearchAgent')},
           'com.apple.audio.audiohald': 'com.apple.audio.coreaudiod',
           'com.apple.audio.coreaudiod': 'com.apple.audio.coreaudiod',
           'com.apple.audio.AudioComponentRegistrar': 'com.apple.audio.AudioComponentRegistrar',
