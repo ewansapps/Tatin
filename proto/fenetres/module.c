@@ -165,6 +165,7 @@ static id fenetre(uint32_t n) { return M1(id, M0(id, objc_getClass("NSApplicatio
 static const char *const types_pb[] = {"public.utf8-plain-text", "public.html", "public.rtf", "public.png"};
 static long presse_vu = -1;
 static id chaine(const char *c) { return M1(id, objc_getClass("NSString"), "stringWithUTF8String:", const char *, c); }
+static id tire_presse(void) { return M1(id, objc_getClass("NSPasteboard"), "pasteboardWithName:", id, chaine("Apple CFPasteboard drag")); }
 static id presse_papiers(void) { return M0(id, objc_getClass("NSPasteboard"), "generalPasteboard"); }
 
 static void presse_coller(uint32_t n) /* Linux -> macOS */
@@ -185,16 +186,10 @@ static void presse_coller(uint32_t n) /* Linux -> macOS */
     presse_vu = M0(long, pb, "changeCount");
 }
 
-static void presse_copier(void) /* macOS -> Linux ; seulement l'application de devant */
+static int ecrire_types(id pb, const char *pre) /* texte, HTML, RTF, image : un fichier par type */
 {
-    id pb = presse_papiers();
-    long n = M0(long, pb, "changeCount");
-    if (n == presse_vu) return;
-    int premier = presse_vu < 0;
-    presse_vu = n;
-    if (premier) return; /* contenu d'avant le lancement */
     id types = M0(id, pb, "types");
-    if (!types || M1(B, types, "containsObject:", id, chaine(MARQUE))) return;
+    if (!types) return 0;
     int ecrit = 0;
     for (int i = 0; i < 4; i++) {
         id d = 0;
@@ -205,9 +200,25 @@ static void presse_copier(void) /* macOS -> Linux ; seulement l'application de d
         }
         if (!d || !M0(unsigned long, d, "length") || M0(unsigned long, d, "length") > PRESSE_MAX) continue;
         char c[200];
-        snprintf(c, sizeof c, DOSSIER "/mac-%u.%c", (uint32_t)n, PRESSE_LETTRES[i]);
+        snprintf(c, sizeof c, DOSSIER "/%s.%c", pre, PRESSE_LETTRES[i]);
         if (((B (*)(id, SEL, id, B))objc_msgSend)(d, sel_registerName("writeToFile:atomically:"), chaine(c), 0)) ecrit = 1;
     }
+    return ecrit;
+}
+
+static void presse_copier(void) /* macOS -> Linux ; seulement l'application de devant */
+{
+    id pb = presse_papiers();
+    long n = M0(long, pb, "changeCount");
+    if (n == presse_vu) return;
+    int premier = presse_vu < 0;
+    presse_vu = n;
+    if (premier) return; /* contenu d'avant le lancement */
+    id types = M0(id, pb, "types");
+    if (!types || M1(B, types, "containsObject:", id, chaine(MARQUE))) return;
+    char pre[40];
+    snprintf(pre, sizeof pre, "mac-%u", (uint32_t)n);
+    int ecrit = ecrire_types(pb, pre);
     if (ecrit) __atomic_store_n(&P->presse, (uint32_t)n, __ATOMIC_RELEASE);
 }
 
@@ -217,6 +228,8 @@ static void presse_copier(void) /* macOS -> Linux ; seulement l'application de d
 
 extern size_t strnlen(const char *, size_t);
 static id gl_fen, gl_vue, gl_objets;
+/* Prête seulement quand macOS l'affiche, au bon endroit (publier) : l'appui envoyé trop tôt irait à l'application. */
+static volatile int gl_attend, gl_x, gl_y, acc_attend, acc_x, acc_y;
 static volatile uint32_t gl_id;         /* numéro de cette fenêtre : jamais montrée */
 static volatile double gl_jusqua;       /* jusque-là, ne pas montrer l'image du glissement (niveau 500) : elle couvrirait la vue visée */
 static void gl_dire(uint32_t etat) { P->glisse_etat = etat; __atomic_store_n(&P->glisse_vu, P->glisse, __ATOMIC_RELEASE); }
@@ -243,9 +256,53 @@ static void gl_fin(id v, SEL s, id se, CGPoint p, unsigned long op)
     gl_dire(GL_FINI);
 }
 
+static id panneau(id vue, CGRect r, long niveau) /* transparent, sans bord, n'active pas l'application (1 << 7) */
+{
+    id f = ((id (*)(id, SEL, CGRect, unsigned long, unsigned long, B))objc_msgSend)(M0(id, objc_getClass("NSPanel"), "alloc"),
+        sel_registerName("initWithContentRect:styleMask:backing:defer:"), r, 1 << 7, 2, 0);
+    if (!f) return 0;
+    M1(void, f, "setReleasedWhenClosed:", B, 0);
+    M1(void, f, "setOpaque:", B, 0);
+    M1(void, f, "setHasShadow:", B, 0);
+    M1(void, f, "setHidesOnDeactivate:", B, 0);
+    M1(void, f, "setExcludedFromWindowsMenu:", B, 1);
+    M1(void, f, "setBackgroundColor:", id, M0(id, objc_getClass("NSColor"), "clearColor"));
+    M1(void, f, "setContentView:", id, vue);
+    M1(void, f, "setLevel:", long, niveau);
+    return f;
+}
+
+/* La vue visée demande d'où vient le glissement : « de cette application » lui ferait croire à un déplacement interne
+ * (Aperçu insérait la dernière page glissée au lieu du fichier déposé). Nous répondons « d'ailleurs ». */
+static id (*gl_source_avant)(id, SEL);
+static id gl_source(id o, SEL s) { id r = gl_source_avant(o, s); return r && r == gl_vue ? 0 : r; }
+static void gl_anonyme(void)
+{
+    int (*liste)(id *, int) = dlsym(RTLD_DEFAULT, "objc_getClassList");
+    void *(*propres)(id, unsigned *) = dlsym(RTLD_DEFAULT, "class_copyMethodList"), *(*nom)(void *) = dlsym(RTLD_DEFAULT, "method_getName"),
+        *(*poser)(void *, void *) = dlsym(RTLD_DEFAULT, "method_setImplementation");
+    if (!liste || !propres || !nom || !poser) return;
+    int n = liste(0, 0), faites = 0;
+    id *k = malloc(sizeof *k * (size_t)(n + 100));
+    n = liste(k, n + 100);
+    SEL a = sel_registerName("draggingSource"), b = sel_registerName("draggingSequenceNumber");
+    for (int i = 0; i < n && !faites; i++) {
+        unsigned m = 0;
+        void **l = propres(k[i], &m), *s = 0;
+        int info = 0;
+        for (unsigned j = 0; j < m; j++) { SEL x = nom(l[j]); if (x == a) s = l[j]; if (x == b) info = 1; }
+        if (s && info) { /* la classe d'AppKit qui décrit un glissement reçu */
+            gl_source_avant = (id (*)(id, SEL))poser(s, (void *)gl_source); faites = 1;
+        }
+        free(l);
+    }
+    free(k);
+}
+
 static int gl_fenetre(void)
 {
     if (gl_fen) return 1;
+    gl_anonyme();
     id (*creer)(id, const char *, size_t) = dlsym(RTLD_DEFAULT, "objc_allocateClassPair");
     void (*declarer)(id) = dlsym(RTLD_DEFAULT, "objc_registerClassPair");
     B (*methode)(id, SEL, void *, const char *) = dlsym(RTLD_DEFAULT, "class_addMethod");
@@ -259,18 +316,8 @@ static int gl_fenetre(void)
     declarer(k);
     CGRect r = {{0, 0}, {8, 8}};
     gl_vue = ((id (*)(id, SEL, CGRect))objc_msgSend)(M0(id, k, "alloc"), sel_registerName("initWithFrame:"), r);
-    /* panneau sans bord qui n'active pas l'application (1 << 7) */
-    gl_fen = ((id (*)(id, SEL, CGRect, unsigned long, unsigned long, B))objc_msgSend)(M0(id, objc_getClass("NSPanel"), "alloc"),
-        sel_registerName("initWithContentRect:styleMask:backing:defer:"), r, 1 << 7, 2, 0);
-    if (!gl_fen || !gl_vue) return 0;
-    M1(void, gl_fen, "setReleasedWhenClosed:", B, 0);
-    M1(void, gl_fen, "setOpaque:", B, 0);
-    M1(void, gl_fen, "setHasShadow:", B, 0);
-    M1(void, gl_fen, "setHidesOnDeactivate:", B, 0);
-    M1(void, gl_fen, "setExcludedFromWindowsMenu:", B, 1);
-    M1(void, gl_fen, "setBackgroundColor:", id, M0(id, objc_getClass("NSColor"), "clearColor"));
-    M1(void, gl_fen, "setContentView:", id, gl_vue);
-    M1(void, gl_fen, "setLevel:", long, 1000);
+    gl_fen = gl_vue ? panneau(gl_vue, r, 1000) : 0;
+    if (!gl_fen) return 0;
     gl_id = (uint32_t)M0(long, gl_fen, "windowNumber");
     return 1;
 }
@@ -288,7 +335,7 @@ static void gl_objet(id ecrivain)
 
 static void gl_preparer(uint32_t n, int x, int y) /* n = 0 : abandon avant l'appui */
 {
-    gl_cacher(); gl_lacher();
+    gl_attend = 0; gl_cacher(); gl_lacher();
     if (!n) return;
     gl_objets = M0(id, M0(id, objc_getClass("NSMutableArray"), "alloc"), "init");
     char c[200];
@@ -319,13 +366,153 @@ static void gl_preparer(uint32_t n, int x, int y) /* n = 0 : abandon avant l'app
         }
         if (!vide) gl_objet(o);
     }
+    /* Aperçu accroche les pages qu'on en sort à l'objet presse-papiers du glissement, qui sert encore au suivant : il les
+     * insérerait à la place du fichier déposé. */
+    void (*decrocher)(id) = dlsym(RTLD_DEFAULT, "objc_removeAssociatedObjects");
+    if (decrocher && !strcmp(P->ident, "com.apple.Preview")) decrocher(tire_presse());
     P->glisse_op = 0;
     if (!M0(long, gl_objets, "count") || !gl_fenetre()) { gl_lacher(); gl_dire(GL_FINI); return; }
     CGPoint o = {x - 4, CGDisplayBounds(CGMainDisplayID()).size.height - y - 4};
     M1(void, gl_fen, "setFrameOrigin:", CGPoint, o);
     M1(void, gl_fen, "setIgnoresMouseEvents:", B, 0); /* explicitement : reçoit les clics bien que transparente */
+    gl_x = x; gl_y = y; gl_attend = 1;
     M0(void, gl_fen, "orderFrontRegardless");
-    gl_dire(GL_PRET);
+}
+
+/* ---------------- glisser-déposer de macOS vers Linux ----------------
+ * macOS montre l'image d'un glissement dans une fenêtre de niveau 500 : c'est à elle qu'on reconnaît qu'un glissement a
+ * commencé, quelle que soit la façon dont l'application s'y prend (suivre_tirage, fil de service). */
+
+#define PROMESSES "/Users/mac/Library/Caches/org.openmac.glisse"
+static id texte_de(id o, const char *type) { return M1(id, o, "stringForType:", id, chaine(type)); }
+extern int fputc(int, FILE *);
+static void noter(FILE *f, char lettre, id s) { const char *c = s ? M0(const char *, s, "UTF8String") : 0; if (c) { fputc(lettre, f); fputs(c, f); fputc(0, f); } }
+static void noter_url(FILE *f, id u)
+{
+    if (!u) return;
+    if (!M0(B, u, "isFileURL")) { noter(f, 'U', M0(id, u, "absoluteString")); return; }
+    id p = M0(id, u, "filePathURL"); /* « file:///.file/id=… » -> chemin */
+    noter(f, 'F', M0(id, p ? p : u, "path"));
+}
+
+static void tirer(void *x)
+{
+    uint32_t n = (uint32_t)(uintptr_t)x;
+    void *pool = objc_autoreleasePoolPush();
+    /* jamais pasteboardItems ici : dans l'application d'où part le glissement, Aperçu ne sait plus déplacer ses pages */
+    id pb = tire_presse(), t = M0(id, pb, "types"), U = objc_getClass("NSURL"), v;
+    char pre[60], c[200];
+    snprintf(pre, sizeof pre, "tire-%d-%u", getpid(), n);
+    snprintf(c, sizeof c, DOSSIER "/%s.l", pre);
+    FILE *f = t ? fopen(c, "w") : 0;
+#define A_TYPE(x) M1(B, t, "containsObject:", id, chaine(x))
+    if (f) {
+        if (A_TYPE("NSFilenamesPboardType") && (v = M1(id, pb, "propertyListForType:", id, chaine("NSFilenamesPboardType"))) && M1(B, v, "isKindOfClass:", id, objc_getClass("NSArray")))
+            for (long i = 0; i < M0(long, v, "count"); i++) noter(f, 'F', M1(id, v, "objectAtIndex:", long, i));
+        else if (A_TYPE("public.file-url") && (v = texte_de(pb, "public.file-url"))) noter_url(f, M1(id, U, "URLWithString:", id, v));
+        else if (A_TYPE("com.apple.pasteboard.promised-file-content-type") || A_TYPE("com.apple.pasteboard.promised-file-url")) noter(f, 'P', chaine(""));
+        else if (A_TYPE("public.url") && (v = texte_de(pb, "public.url"))) noter_url(f, M1(id, U, "URLWithString:", id, v));
+    }
+    if (f) fclose(f);
+    ecrire_types(pb, pre);
+    __atomic_store_n(&P->tire, n, __ATOMIC_RELEASE);
+    objc_autoreleasePoolPop(pool);
+}
+
+/* fichiers promis : l'application les écrit maintenant, dans un dossier vu de Linux */
+static volatile int promis;
+static uint32_t promis_n;
+static double promis_fin;
+static id promis_dossier;
+static void promesses_finies(void *x)
+{
+    if (promis > 0 && ms() < promis_fin) { dispatch_after_f(dispatch_time(0, 50000000), principale, 0, promesses_finies); return; }
+    void *pool = objc_autoreleasePoolPush();
+    char c[200];
+    snprintf(c, sizeof c, DOSSIER "/tire-%d-%u.q", getpid(), promis_n);
+    FILE *f = fopen(c, "w");
+    id l = ((id (*)(id, SEL, id, void *))objc_msgSend)(M0(id, objc_getClass("NSFileManager"), "defaultManager"), sel_registerName("contentsOfDirectoryAtPath:error:"), promis_dossier, 0);
+    for (long i = 0; f && l && i < M0(long, l, "count"); i++) noter(f, 'F', M1(id, promis_dossier, "stringByAppendingPathComponent:", id, M1(id, l, "objectAtIndex:", long, i)));
+    if (f) fclose(f);
+    M0(void, promis_dossier, "release"); promis_dossier = 0;
+    __atomic_store_n(&P->tire_servi, promis_n, __ATOMIC_RELEASE);
+    objc_autoreleasePoolPop(pool);
+}
+static void tenir_promesses(uint32_t n)
+{
+    char c[300];
+    if (promis_dossier) return;
+    snprintf(c, sizeof c, PROMESSES "/%d-%u-%ld", getpid(), n, (long)time(0));
+    promis_dossier = M0(id, chaine(c), "retain"); promis_n = n; promis = 0; promis_fin = ms() + 30000;
+    ((B (*)(id, SEL, id, B, id, void *))objc_msgSend)(M0(id, objc_getClass("NSFileManager"), "defaultManager"),
+        sel_registerName("createDirectoryAtPath:withIntermediateDirectories:attributes:error:"), promis_dossier, 1, 0, 0);
+    id k = M1(id, objc_getClass("NSArray"), "arrayWithObject:", id, objc_getClass("NSFilePromiseReceiver")), vide = M0(id, objc_getClass("NSDictionary"), "dictionary");
+    id r = ((id (*)(id, SEL, id, id))objc_msgSend)(tire_presse(), sel_registerName("readObjectsForClasses:options:"), k, vide);
+    id file = M0(id, M0(id, M0(id, objc_getClass("NSOperationQueue"), "alloc"), "init"), "autorelease"), u = M1(id, objc_getClass("NSURL"), "fileURLWithPath:", id, promis_dossier);
+    void (^recu)(id, id) = ^(id url, id err) {
+        if (err) fprintf(stderr, "fenetres : fichier promis non écrit : %s\n", M0(const char *, M0(id, err, "description"), "UTF8String"));
+        __sync_fetch_and_sub(&promis, 1);
+    };
+    for (long i = 0; r && i < M0(long, r, "count"); i++) {
+        __sync_fetch_and_add(&promis, 1);
+        ((void (*)(id, SEL, id, id, id, void *))objc_msgSend)(M1(id, r, "objectAtIndex:", long, i),
+            sel_registerName("receivePromisedFilesAtDestination:options:operationQueue:reader:"), u, vide, file, (void *)recu);
+    }
+    promesses_finies(0);
+}
+
+/* Lâché côté Linux : l'application d'où part le glissement doit apprendre que la copie a eu lieu. Une zone transparente
+ * l'accepte donc à la place de Linux. C'est aussi là que se demandent les fichiers promis, comme le ferait le Finder. */
+static id acc_fen, acc_vue;
+static volatile uint32_t acc_id;
+static uint32_t acc_n;
+static void acc_cacher(void *x) { if (acc_fen && (uint32_t)(uintptr_t)x == acc_n) M1(void, acc_fen, "orderOut:", id, 0); }
+static unsigned long acc_operation(id v, SEL s, id i)
+{
+    unsigned long m = M0(unsigned long, i, "draggingSourceOperationMask");
+    return m & 1 ? 1 : m & 4; /* copier ; jamais déplacer */
+}
+static B acc_deposer(id v, SEL s, id i)
+{
+    id t = M0(id, M0(id, i, "draggingPasteboard"), "types");
+    if (M1(B, t, "containsObject:", id, chaine("com.apple.pasteboard.promised-file-content-type")) ||
+        M1(B, t, "containsObject:", id, chaine("com.apple.pasteboard.promised-file-url"))) tenir_promesses(acc_n);
+    return 1;
+}
+static int acc_creer(void)
+{
+    CGRect r = {{0, 0}, {40, 40}};
+    if (!acc_fen) {
+        id (*creer)(id, const char *, size_t) = dlsym(RTLD_DEFAULT, "objc_allocateClassPair");
+        void (*declarer)(id) = dlsym(RTLD_DEFAULT, "objc_registerClassPair");
+        B (*methode)(id, SEL, void *, const char *) = dlsym(RTLD_DEFAULT, "class_addMethod");
+        id k = creer && declarer && methode ? creer(objc_getClass("NSView"), "OpenmacAccueil", 0) : 0;
+        if (!k) return 0;
+        methode(k, sel_registerName("draggingEntered:"), (void *)acc_operation, "Q@:@");
+        methode(k, sel_registerName("draggingUpdated:"), (void *)acc_operation, "Q@:@");
+        methode(k, sel_registerName("prepareForDragOperation:"), (void *)gl_oui, "c@:@");
+        methode(k, sel_registerName("performDragOperation:"), (void *)acc_deposer, "c@:@");
+        declarer(k);
+        acc_vue = ((id (*)(id, SEL, CGRect))objc_msgSend)(M0(id, k, "alloc"), sel_registerName("initWithFrame:"), r);
+        acc_fen = panneau(acc_vue, r, 450); /* sous la fenêtre du glissement (500), où macOS cherche la vue visée */
+        if (!acc_fen) return 0;
+        acc_id = (uint32_t)M0(long, acc_fen, "windowNumber");
+    }
+    return 1;
+}
+static void accueillir(uint32_t n, int x, int y)
+{
+    if (!acc_creer()) return;
+    acc_n = n;
+    id t = M0(id, tire_presse(), "types");
+    M0(void, acc_vue, "unregisterDraggedTypes");
+    if (t && M0(long, t, "count")) M1(void, acc_vue, "registerForDraggedTypes:", id, t);
+    CGPoint o = {x - 20, CGDisplayBounds(CGMainDisplayID()).size.height - y - 20};
+    M1(void, acc_fen, "setFrameOrigin:", CGPoint, o);
+    M1(void, acc_fen, "setIgnoresMouseEvents:", B, 0);
+    acc_x = x; acc_y = y; acc_attend = 1;
+    M0(void, acc_fen, "orderFrontRegardless");
+    dispatch_after_f(dispatch_time(0, 3000000000ll), principale, (void *)(uintptr_t)n, acc_cacher);
 }
 
 /* Fermer et quitter peuvent poser une question (« Voulez-vous enregistrer ? ») qui attend la réponse sur place : depuis la
@@ -338,12 +525,22 @@ static void plus_tard(id o, const char *s)
     ((void (*)(id, SEL, SEL, id, double, id))objc_msgSend)(o, sel_registerName("performSelector:withObject:afterDelay:inModes:"), sel_registerName(s), 0, 0., modes);
 }
 
+static int a_une_fenetre(id app)
+{
+    id ws = M0(id, app, "windows");
+    for (long i = 0; i < M0(long, ws, "count"); i++) {
+        id w = M1(id, ws, "objectAtIndex:", long, i);
+        if (M0(B, w, "isVisible") && (M0(unsigned long, w, "styleMask") & 1)) return 1;
+    }
+    return 0;
+}
+
 static void executer(void *x)
 {
     struct cmd c = *(struct cmd *)x;
     free(x);
     void *pool = objc_autoreleasePoolPush();
-    id app = M0(id, objc_getClass("NSApplication"), "sharedApplication"), w = c.id ? fenetre(c.id) : 0;
+    id app = M0(id, objc_getClass("NSApplication"), "sharedApplication"), w = c.id && c.op != C_ACCUEIL ? fenetre(c.id) : 0;
     switch (c.op) {
     case C_ACTIVER:
         if (!M0(B, app, "isActive")) M1(void, app, "activateIgnoringOtherApps:", B, 1);
@@ -382,7 +579,11 @@ static void executer(void *x)
     case C_GLISSE:
         gl_preparer(P->glisse, c.a, c.b);
         break;
-    case C_QUITTER:
+    case C_ACCUEIL:
+        accueillir(c.id, c.a, c.b);
+        break;
+    case C_QUITTER: /* plus aucune fenêtre, croit le pont : un projet long à charger a pu ouvrir la sienne entre-temps */
+        if (a_une_fenetre(app)) break;
         plus_tard(app, "terminate:");
         break;
     }
@@ -453,10 +654,59 @@ static void capture(struct img *m, int l) /* l : largeur de la fenêtre, en poin
     CFRelease(im);
 }
 
+/* Début d'un glissement : son image (le rectangle non vide de la fenêtre de niveau 500, parfois grande comme l'écran), puis
+ * ses données. La fenêtre elle-même n'est jamais montrée : Linux promène l'image, et elle prendrait la place de la vue visée. */
+extern CFTypeRef CGEventCreate(CFTypeRef); extern CGPoint CGEventGetLocation(CFTypeRef);
+static uint32_t tire_vue, tire_n; static int tire_fait; static double tire_debut;
+static void suivre_tirage(uint32_t id, CFDictionaryRef b)
+{
+    if (id != tire_vue) { tire_vue = id; tire_fait = 0; tire_debut = ms(); }
+    if (tire_fait) return;
+    int trouve = 0;
+    CFArrayRef im = capturer(cid(), &id, 1, (1 << 11) | (1 << 8));
+    if (im && CFArrayGetCount(im)) {
+        CGImageRef g = (CGImageRef)CFArrayGetValueAtIndex(im, 0);
+        int w = (int)CGImageGetWidth(g), h = (int)CGImageGetHeight(g), rb = (int)CGImageGetBytesPerRow(g), x0 = w, x1 = -1, y0 = h, y1 = -1;
+        CFDataRef d = CGImageGetBitsPerPixel(g) == 32 ? CGDataProviderCopyData(CGImageGetDataProvider(g)) : 0;
+        const uint8_t *s = d ? CFDataGetBytePtr(d) : 0;
+        for (int y = 0; s && y < h; y++) for (int x = 0; x < w; x++) if (s[(size_t)y * rb + x * 4 + 3] > 8) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            y1 = y;
+        }
+        if (x1 >= x0) {
+            CFTypeRef e = CGEventCreate(0);
+            CGPoint p = CGEventGetLocation(e);
+            CFRelease(e);
+            double l = num(b, CFSTR("Width"));
+            struct icone ic = {0, 0, l > 0 && w * 2 > l * 3 ? 2 : 1, 0, 0};
+            if (ic.ech == 2) { x0 &= ~1; y0 &= ~1; }
+            ic.w = (uint32_t)(x1 + 1 - x0); ic.h = (uint32_t)(y1 + 1 - y0);
+            if (ic.ech == 2) { if ((ic.w & 1) && x0 + (int)ic.w < w) ic.w++; else ic.w &= ~1u; if ((ic.h & 1) && y0 + (int)ic.h < h) ic.h++; else ic.h &= ~1u; }
+            ic.x = (int)(p.x - num(b, CFSTR("X"))) - x0 / (int)ic.ech; ic.y = (int)(p.y - num(b, CFSTR("Y"))) - y0 / (int)ic.ech;
+            char c[200];
+            snprintf(c, sizeof c, DOSSIER "/tire-%d-%u.i", getpid(), tire_n + 1);
+            FILE *f = ic.w && ic.h ? fopen(c, "w") : 0;
+            if (f) {
+                fwrite(&ic, sizeof ic, 1, f);
+                for (uint32_t y = 0; y < ic.h; y++) fwrite(s + (size_t)(y0 + (int)y) * rb + x0 * 4, 4, ic.w, f);
+                fclose(f);
+            }
+            trouve = 1;
+        }
+        if (d) CFRelease(d);
+    }
+    if (im) CFRelease(im);
+    if (!trouve && ms() - tire_debut < 150) return; /* pas encore dessinée */
+    tire_fait = 1;
+    dispatch_async_f(principale, (void *)(uintptr_t)++tire_n, tirer);
+}
+
 static void publier(void)
 {
     struct fen t[MAX_FEN];
-    int k = 0, moi = getpid();
+    int k = 0, moi = getpid(), tirage = 0;
     CFArrayRef l = lister(1, 0);
     if (!l) return;
     struct info inf[MAX_FEN];
@@ -474,18 +724,25 @@ static void publier(void)
         int w = (int)num(b, CFSTR("Width")), h = (int)num(b, CFSTR("Height")), niv = (int)num(d, CFSTR("kCGWindowLayer"));
         if (w < 4 || h < 4 || num(d, CFSTR("kCGWindowAlpha")) < .02) continue;
         uint32_t id = (uint32_t)num(d, CFSTR("kCGWindowNumber"));
-        if (id == gl_id || (niv == 500 && ms() < gl_jusqua)) continue;
+        if (id == gl_id || id == acc_id) {
+            int x = (int)num(b, CFSTR("X")) + w / 2, y = (int)num(b, CFSTR("Y")) + h / 2;
+            if (id == gl_id && gl_attend && __builtin_abs(x - gl_x) < 2 && __builtin_abs(y - gl_y) < 2) { gl_attend = 0; gl_dire(GL_PRET); }
+            if (id == acc_id && acc_attend && __builtin_abs(x - acc_x) < 2 && __builtin_abs(y - acc_y) < 2) { acc_attend = 0; __atomic_store_n(&P->tire_accueil, acc_n, __ATOMIC_RELEASE); }
+            continue;
+        }
+        if (niv == 500) { if (ms() >= gl_jusqua) { tirage = 1; suivre_tirage(id, b); } continue; }
         struct info *f = 0;
         for (int i = 0; i < ni; i++) if (inf[i].id == id) f = &inf[i];
         if (!f && niv < 100) continue; /* pas encore décrite par AppKit */
         struct img *m = image(id);
         if (!m) continue;
-        /* Fenêtre sans titre ni bouton de fermeture (écran de démarrage de GarageBand) passée entièrement derrière une
-         * autre de la même application : invisible sur un Mac, on ne la montre plus. */
+        /* Fenêtre sans titre ni bouton de fermeture (écran de démarrage de GarageBand) passée derrière une
+         * autre de la même application : invisible sur un Mac, on ne la montre plus. Un projet (redimensionnable) suffit,
+         * même s'il ne la recouvre pas : sous Linux, il n'occupe parfois qu'une moitié de l'écran. */
         if (f && f->titree && !f->titre[0] && !f->fermable && !(f->etat & (F_REDIM | F_CLE)) && !m->cachee) {
             int x = (int)num(b, CFSTR("X")), y = (int)num(b, CFSTR("Y"));
             for (int i = 0; i < k; i++)
-                if (t[i].genre == G_FENETRE && t[i].x <= x && t[i].y <= y && t[i].x + t[i].w >= x + w && t[i].y + t[i].h >= y + h) m->cachee = 1;
+                if (t[i].genre == G_FENETRE && ((t[i].etat & F_REDIM) || (t[i].x <= x && t[i].y <= y && t[i].x + t[i].w >= x + w && t[i].y + t[i].h >= y + h))) m->cachee = 1;
         }
         if (m->cachee) { m->garde = 1; continue; }
         struct fen *o = &t[k];
@@ -505,6 +762,7 @@ static void publier(void)
         k++;
     }
     CFRelease(l);
+    if (!tirage) tire_vue = 0;
     __atomic_add_fetch(&P->tour, 1, __ATOMIC_SEQ_CST);
     memcpy(P->f, t, sizeof(struct fen) * (size_t)k);
     P->n = (uint32_t)k; P->actif = act; P->curseur = cur;
@@ -526,6 +784,7 @@ static void *service(void *x)
             dispatch_async_f(principale, c, executer);
             ordre = 1;
         }
+        P->occupe = releve_en_cours && t - releve > 300;
         uint32_t d = __atomic_load_n(&P->demande, __ATOMIC_ACQUIRE);
         if (ordre || d != vue || t - derniere > 250) {
             if (!releve_en_cours && t - releve > 12) { releve_en_cours = 1; releve = t; dispatch_async_f(principale, 0, relever); }

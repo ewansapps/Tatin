@@ -6,10 +6,13 @@ ailleurs (NAS, clé USB, archive, dossier caché) est copié dans les Téléchar
 l'utilisateur vont sur la sortie d'erreur, un par ligne.
 
 « --glisser » (appelé par fenetres/pont.c) : lit une liste text/uri-list sur l'entrée et écrit des éléments finis par un
-octet nul : F chemin macOS, U autre adresse, C copie faite (à effacer si le dépôt n'a pas lieu), M message."""
-import os, shutil, signal, sys
+octet nul : F chemin macOS, U autre adresse, C copie faite (à effacer si le dépôt n'a pas lieu), M message.
+
+« --sortir » : l'inverse. Lit ces éléments F et U, ainsi que I (chemin Linux d'une image sans fichier), et écrit une liste
+text/uri-list de chemins Linux."""
+import os, shutil, signal, sys, time
 from pathlib import Path
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import quote, unquote_to_bytes, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'launcher'))
 from langue import T
 
@@ -91,7 +94,39 @@ def glisser(texte):
             sortir(b'M', T(f'« {f.name} » ne peut pas être déposé dans macOS : {e.strerror or e}', f'“{f.name}” can’t be dropped into macOS: {e.strerror or e}'))
 
 
+def sortir(elements):
+    """Glissement de macOS vers Linux : chemins macOS -> adresses Linux."""
+    linux, cache, n = dossier_linux(), MAISON / 'Library/Caches/org.openmac.glisse', 0
+    try:
+        for v in cache.iterdir():  # fichiers promis et images des jours passés
+            if time.time() - v.stat().st_mtime > 86400:
+                shutil.rmtree(v, ignore_errors=True)
+    except OSError:
+        pass
+    for e in elements.split(b'\0'):
+        lettre, v = e[:1], os.fsdecode(e[1:])
+        if lettre == b'U':
+            u = v
+        elif lettre == b'I':
+            d = cache / f'image-{os.getpid()}-{int(time.time())}'
+            d.mkdir(parents=True, exist_ok=True)
+            u = 'file://' + quote(os.fsencode(shutil.copy(v, d / 'Image.png')))
+        elif lettre == b'F':
+            p = os.path.normpath(v)
+            for mac, ici in (('/Users/mac/Linux', linux), ('/Users/mac', MAISON), ('/Applications', Path(__file__).resolve().parents[2] / 'apple-binaries/rootfs/Applications')):
+                if ici and (p == mac or p.startswith(mac + '/')):
+                    u = 'file://' + quote(os.fsencode(str(ici) + p[len(mac):]))
+                    break
+            else:
+                continue
+        else:
+            continue
+        sys.stdout.buffer.write(u.encode('utf-8', 'surrogateescape') + b'\r\n')
+
+
 def main(args):
+    if args == ['--sortir']:
+        return sortir(sys.stdin.buffer.read())
     if args == ['--glisser']:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # dépôt abandonné : copie commencée effacée
         return glisser(sys.stdin.buffer.read())

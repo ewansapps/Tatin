@@ -5,19 +5,24 @@
 #define PARTAGE_H
 #include <stdint.h>
 #define PARTAGE_MAGIC 0x4e45464fu /* « OFEN » */
-#define PARTAGE_VERSION 4u
+#define PARTAGE_VERSION 5u
 #define MAX_FEN 48
 #define MAX_CMD 64
 
 enum { G_FENETRE = 1, G_POPUP = 2 };
 enum { F_CLE = 1, F_REDIM = 2, F_REDUITE = 4, F_PLEIN = 8, F_MENU = 16, F_FEUILLE = 32 };
 enum { CUR_FLECHE, CUR_TEXTE, CUR_MAIN, CUR_EO, CUR_NS, CUR_CROIX, CUR_PRISE, CUR_TIENT, CUR_INTERDIT };
-enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE, C_GLISSE };
+enum { C_ACTIVER = 1, C_DEVANT, C_TAILLE, C_FERMER, C_QUITTER, C_PRESSE, C_GLISSE, C_ACCUEIL };
 /* Presse-papiers, une lettre par type : texte, html, rtf, png. « linux-<n>.<lettre> » : de Linux vers macOS (C_PRESSE,
  * a = n) ; « mac-<n>.<lettre> » : de macOS vers Linux (n = champ presse). Le lecteur efface le fichier. */
 /* Glisser-déposer de Linux vers macOS : « glisse-<n>.l » (suite de « F<chemin macOS> » ou « U<adresse> », chacun fini par un
  * octet nul) ou « glisse-<n>.<lettre> », puis C_GLISSE (a, b : point de l'écran macOS). */
 enum { GL_PRET = 1, GL_PARTI, GL_FINI }; /* source posée sous le pointeur ; glissement macOS en cours ; terminé */
+/* Dans l'autre sens, quand l'application commence un glissement : « tire-<pid>-<n>.l » (« F<chemin> », « U<adresse> », « P » :
+ * fichier que l'application n'écrira qu'à la demande), « .<lettre> » comme plus haut, « .i » (struct icone, puis BGRA), et
+ * tire = n. C_ACCUEIL (id = n ; a, b : point de l'écran) pose une zone qui accepte le dépôt, puis tire_accueil = n ; un dépôt
+ * y fait écrire les fichiers promis : « .q » (« F<chemin> »), tire_servi = n. */
+struct icone { uint32_t w, h, ech; int32_t x, y; }; /* pixels ; point du pointeur, en points */
 #define PRESSE_LETTRES "thrp"
 #define PRESSE_MAX (64u << 20)
 
@@ -42,6 +47,8 @@ struct partage {
     uint32_t glisse;                    /* numéro du glissement demandé par le pont */
     uint32_t glisse_vu, glisse_etat;    /* réponse de l'application : numéro, GL_* */
     uint32_t glisse_op;                 /* à la fin : opération choisie par la vue qui a reçu le dépôt, 0 : refusé */
+    uint32_t tire, tire_accueil, tire_servi;
+    uint32_t occupe;                    /* l'application ne répond pas en ce moment (elle charge un projet…) */
     char nom[64], ident[128];
     struct cmd cmds[MAX_CMD];
     struct fen f[MAX_FEN];
