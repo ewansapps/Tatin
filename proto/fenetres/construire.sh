@@ -11,7 +11,7 @@ mv "$R/fenetres.dylib.n" "$R/fenetres.dylib"
 G=$(mktemp -d); trap 'rm -rf "$G"' EXIT
 W=$(pkg-config --variable=pkgdatadir wayland-protocols)
 src=
-for p in stable/xdg-shell/xdg-shell staging/cursor-shape/cursor-shape-v1 stable/tablet/tablet-v2 unstable/xdg-decoration/xdg-decoration-unstable-v1 unstable/xdg-output/xdg-output-unstable-v1; do
+for p in stable/xdg-shell/xdg-shell staging/cursor-shape/cursor-shape-v1 staging/xdg-activation/xdg-activation-v1 stable/tablet/tablet-v2 unstable/xdg-decoration/xdg-decoration-unstable-v1 unstable/xdg-output/xdg-output-unstable-v1; do
   n=$(basename $p)
   wayland-scanner client-header "$W/$p.xml" "$G/$n.h"; wayland-scanner private-code "$W/$p.xml" "$G/$n.c"; src="$src $G/$n.c"
 done

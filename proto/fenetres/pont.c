@@ -28,6 +28,7 @@
 #include <wayland-client.h>
 #include "xdg-shell.h"
 #include "cursor-shape-v1.h"
+#include "xdg-activation-v1.h"
 #include "xdg-decoration-unstable-v1.h"
 #include "xdg-output-unstable-v1.h"
 #include "partage.h"
@@ -848,13 +849,39 @@ static void relacher_tout(void)
     rep_touche = 0;
 }
 static void k_plan(void *d, struct wl_keyboard *k, uint32_t f, int32_t fd, uint32_t n) { close(fd); }
+/* Clic sur une notification (tools/notifications.py) : fichier « active », une ligne pour l'application, une pour le jeton
+ * que le bureau Linux a donné avec le clic ; il autorise la fenêtre à passer devant. */
+static struct xdg_activation_v1 *activation;
+static void activer_demande(void)
+{
+    char c[512], ident[160] = "", jeton[256] = "";
+    snprintf(c, sizeof c, "%s/active", dossier);
+    FILE *f = fopen(c, "r");
+    if (!f) return;
+    if (!fgets(ident, sizeof ident, f) || !fgets(jeton, sizeof jeton, f)) jeton[0] = 0;
+    fclose(f);
+    unlink(c);
+    ident[strcspn(ident, "\n")] = jeton[strcspn(jeton, "\n")] = 0;
+    struct vue *v = NULL;
+    for (int i = 0; i < MAX_VUE; i++)
+        if (vues[i] && vues[i]->tl && vues[i]->s && !strcmp(vues[i]->a->p->ident, ident) && (!v || vues[i]->id == vues[i]->a->actif)) v = vues[i];
+    if (activation && v && jeton[0]) xdg_activation_v1_activate(activation, jeton, v->s);
+}
+/* Application dont une fenêtre a le clavier, pour les notifications (notifications/service.m) */
+static void devant(const char *ident)
+{
+    char c[512];
+    snprintf(c, sizeof c, "%s/devant", dossier);
+    FILE *f = fopen(c, "w");
+    if (f) { fputs(ident, f); fclose(f); }
+}
 static void k_entre(void *d, struct wl_keyboard *k, uint32_t serie, struct wl_surface *s, struct wl_array *t)
 {
     focus = vue_de(s);
     serie_clavier = serie;
-    if (focus) { ordre(focus->a, C_ACTIVER, racine(focus)->id, 0, 0); offre_lire(); }
+    if (focus) { ordre(focus->a, C_ACTIVER, racine(focus)->id, 0, 0); offre_lire(); devant(focus->a->p->ident); }
 }
-static void k_sort(void *d, struct wl_keyboard *k, uint32_t serie, struct wl_surface *s) { relacher_tout(); focus = NULL; }
+static void k_sort(void *d, struct wl_keyboard *k, uint32_t serie, struct wl_surface *s) { relacher_tout(); focus = NULL; devant(""); }
 static void k_touche(void *d, struct wl_keyboard *k, uint32_t serie, uint32_t t, uint32_t code, uint32_t etat)
 {
     uint32_t m = touche_mac(code);
@@ -1508,6 +1535,7 @@ static void objet(void *d, struct wl_registry *r, uint32_t nom, const char *i, u
     else if (!strcmp(i, "xdg_wm_base")) { wm = wl_registry_bind(r, nom, &xdg_wm_base_interface, mini(v, 3)); xdg_wm_base_add_listener(wm, &ecoute_wm, NULL); }
     else if (!strcmp(i, "wl_data_device_manager")) ddm = wl_registry_bind(r, nom, &wl_data_device_manager_interface, mini(v, 3));
     else if (!strcmp(i, "wl_seat") && !seat) seat = wl_registry_bind(r, nom, &wl_seat_interface, mini(v, 5));
+    else if (!strcmp(i, "xdg_activation_v1")) activation = wl_registry_bind(r, nom, &xdg_activation_v1_interface, 1);
     else if (!strcmp(i, "wp_cursor_shape_manager_v1")) csm = wl_registry_bind(r, nom, &wp_cursor_shape_manager_v1_interface, 1);
     else if (!strcmp(i, "zxdg_decoration_manager_v1")) decos = wl_registry_bind(r, nom, &zxdg_decoration_manager_v1_interface, 1);
 }
@@ -1635,6 +1663,7 @@ int main(int argc, char **argv)
         if (t - scan > 100) {
             scan = t;
             int n = chercher_apps();
+            activer_demande();
             if (n) { eu_app = true; sans_app = 0; } else if (!sans_app) sans_app = t;
             if (!n && eu_app && delai > 0 && t - sans_app > delai) break;
             if (!ecran) {

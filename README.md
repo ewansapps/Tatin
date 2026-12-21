@@ -96,8 +96,8 @@ its hidden items; setting `OPENMAC_DOSSIER_LINUX=` (empty) removes it. This is n
 
 | | |
 |---|---|
-| Works | TextEdit, Calculator, Preview, Chess, Maps, Weather, Stocks, Activity Monitor, Mail (IMAP and SMTP, tested with a local server), GarageBand, Navigateur (our WebKit browser), sound, Internet, "Open With", drag and drop between Linux and macOS, both ways (window mode), search in Notes and Mail |
-| Doesn't work | Spotlight file search (Finder, Open panels), Mail notifications, iCloud, App Store, the Contacts list |
+| Works | TextEdit, Calculator, Preview, Chess, Maps, Weather, Stocks, Activity Monitor, Mail (IMAP and SMTP, tested with a local server), GarageBand, Navigateur (our WebKit browser), sound, Internet, "Open With", drag and drop between Linux and macOS, both ways (window mode), search in Notes and Mail, app notifications shown by the Linux desktop (tested with Mail) |
+| Doesn't work | Spotlight file search (Finder, Open panels), iCloud, App Store, the Contacts list |
 | Without an NVIDIA card | Ordinary apps are displayed; those that require Metal (GarageBand…) are not |
 | Language | macOS apps follow your system's language and keyboard layout (tested in English, French and German); the installer and the Launcher are in English or French |
 

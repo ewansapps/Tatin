@@ -68,6 +68,8 @@ OPTIONS = {'com.apple.iconservices.iconservicesagent': ['-e', 'CI_ENABLE_CL_CPU=
 UTILISATEUR = {'com.apple.accountsd', 'com.apple.secd'}
 # coreaudiod : pas de Bluetooth ici ; son pilote audio Bluetooth plante sans bluetoothd
 CACHER = {'com.apple.audio.coreaudiod': 'BTAudioHALPlugin.driver'}
+# programme Linux qui lance le service et le relie au bureau
+RELAIS = {'com.apple.usernotifications.listener': [ICI + '/notifications.py']}
 SPELL = F + 'Services/AppleSpell.service/Contents/MacOS/AppleSpell'
 verrou, etats = threading.Lock(), {}
 
@@ -91,6 +93,8 @@ def commande(nom):
         return [nom], ['-e', 'XPC_SERVICE_NAME=' + nom], '/Library/OpenMac/dnssd'
     if nom == 'com.apple.xpc.activity.unmanaged':  # tâches de fond des applications (taches/taches.c)
         return [nom], ['-e', 'XPC_SERVICE_NAME=' + nom], '/Library/OpenMac/taches'
+    if nom == 'com.apple.usernotifications.listener':  # notifications, montrées par le bureau Linux (notifications/service.m)
+        return [nom], ['-e', 'XPC_SERVICE_NAME=' + nom], '/Library/OpenMac/notifications'
     if re.fullmatch(r'\S+-xpc \(Apple\)_OpenStep', nom):
         return [nom], ['-e', 'XPC_SERVICE_NAME=com.apple.applespell'], SPELL
     return None
@@ -113,7 +117,7 @@ def assurer(nom):
             if not c: return False
             log = open(f"{JOURNAUX}/svc-{re.sub('[^A-Za-z0-9.-]', '_', nom)}{'-' + inst[:8] if inst else ''}.log", 'ab')
             e = etats[cle] = subprocess.Popen(
-                ['./openmac', '-U', '-v', VERB, *c[1], '-r', '../../apple-binaries/rootfs', c[2],
+                [*RELAIS.get(nom, []), './openmac', '-U', '-v', VERB, *c[1], '-r', '../../apple-binaries/rootfs', c[2],
                  '-NSAutomaticInlinePredictionEnabled', 'NO', '-NSNavLastRootDirectory', '/Users/mac/Documents', '-AppleLanguages', os.environ.get('MAC_LANGUES', '(en-US)'), '-AppleLocale', os.environ.get('MAC_LOCALE', 'en_US')],
                 cwd=ICI + '/../loader', stdout=log, stderr=log, env={**os.environ, 'OPENMAC_TRACE': os.environ.get('TRACE_SVC', ''), 'OPENMAC_TRACE_OBJ': '1' if os.environ.get('TRACE_SVC') else '', 'OPENMAC_SERVICES': ','.join(c[0]), 'OPENMAC_XPC_INSTANCE': inst, **({'OPENMAC_ENV_APP': 'OPENMAC_AUXILIAIRE=1' + GREFFE} if GREFFE and nom == PANNEAUX else {}), **({'OPENMAC_XPC': c[3]} if c[3:] else {}), **({'OPENMAC_OSLOG_TOUT': os.environ['TOUT_SVC']} if os.environ.get('TOUT_SVC') and nom == os.environ.get('TOUT_NOM') else {})})
     for _ in range(100):
